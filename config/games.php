@@ -30,6 +30,13 @@ return [
     // Shown in browser tabs and at the top of the menu.
     'site_name' => 'Classroom Games',
 
+    // Browser sign-in box for the menu (/) and the guide (/guide). Set only in the
+    // server's .env, never in code. Unset: open locally, closed in production.
+    'menu_auth' => [
+        'user' => env('MENU_AUTH_USER'),
+        'password' => env('MENU_AUTH_PASSWORD'),
+    ],
+
     'games' => [
 
         'salamis' => [

@@ -31,6 +31,10 @@ defineProps({
             </ul>
 
             <p v-if="!games.length" class="mt-10 text-center text-sky-300">No games are available yet.</p>
+
+            <p class="mt-12 text-center">
+                <a href="/guide" class="text-sky-200 underline hover:text-white">Getting started guide: running games, Claude, and deploying</a>
+            </p>
         </div>
     </main>
 </template>

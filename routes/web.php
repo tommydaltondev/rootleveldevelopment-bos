@@ -1,11 +1,18 @@
 <?php
 
+use App\Http\Controllers\GuideController;
 use App\Http\Controllers\MenuController;
 use App\Http\Controllers\MovedToSalamisController;
+use App\Http\Middleware\MenuPassword;
 use Illuminate\Support\Facades\Route;
 
-// The game menu.
-Route::get('/', MenuController::class)->name('home');
+// The game menu and the how-to guide sit behind the browser's sign-in box
+// (MENU_AUTH_USER / MENU_AUTH_PASSWORD in the server's .env). Game pages
+// such as /salamis/join stay open so students can get in.
+Route::middleware([MenuPassword::class, 'throttle:60,1'])->group(function () {
+    Route::get('/', MenuController::class)->name('home');
+    Route::get('/guide', GuideController::class)->name('guide');
+});
 
 // Each game in config/games.php gets its routes from routes/games/{slug}.php,
 // under the URL prefix /{slug} with route names prefixed "{slug}.".
