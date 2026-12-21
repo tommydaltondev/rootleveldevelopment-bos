@@ -44,6 +44,11 @@ Tips:
 - **Paste** into PowerShell with **Ctrl+V** (or right-click).
 - **Copy** text out of it by selecting it with the mouse, then **Ctrl+C**.
 - Use **PowerShell**, not "Git Bash". Some commands below only work in PowerShell.
+- If PowerShell ever says **"running scripts is disabled on this system"**, run this once (type `Y` and **Enter** if it asks), then try again. It lets scripts made on your own computer run, and is a one-time change:
+
+```
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
 
 ## Keep two terminals open: one for Claude, one for commands
 
