@@ -12,4 +12,7 @@ enum GameStatus: string
 
     /** Turns are being played. */
     case Playing = 'playing';
+
+    /** The declared last turn is over, or one side has no boats left. */
+    case Finished = 'finished';
 }

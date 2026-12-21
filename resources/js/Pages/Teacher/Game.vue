@@ -3,6 +3,7 @@ import { Head, router, usePage, usePoll } from '@inertiajs/vue3';
 import { computed, reactive, ref, watch } from 'vue';
 import Board from '../../Components/Board.vue';
 import InfoTip from '../../Components/InfoTip.vue';
+import Results from '../../Components/Results.vue';
 import { clock, useCountdown } from '../../Composables/useCountdown.js';
 
 const props = defineProps({
@@ -18,15 +19,17 @@ const props = defineProps({
     joinUrl: { type: String, required: true },
     recoveryUrl: { type: String, required: true },
     rejoin: { type: Object, default: null },
+    results: { type: Object, default: null },
 });
 
-usePoll(2000, { only: ['game', 'civilizations', 'totals', 'problems', 'boats', 'placement', 'turn', 'lastTurn'] });
+usePoll(2000, { only: ['game', 'civilizations', 'totals', 'problems', 'boats', 'placement', 'turn', 'lastTurn', 'results'] });
 
 const page = usePage();
 const errors = computed(() => page.props.errors ?? {});
 const inLobby = computed(() => props.game.status === 'lobby');
 const placing = computed(() => props.game.status === 'placement');
 const playing = computed(() => props.game.status === 'playing');
+const finished = computed(() => props.game.status === 'finished');
 const entering = computed(() => playing.value && props.game.turnPhase === 'entry');
 const secondsLeft = useCountdown(() => props.game);
 const base = computed(() => `/games/${props.game.code}/teacher`);
@@ -82,6 +85,18 @@ const toggleLastTurn = () => send('post', `${base.value}/last-turn`, { declared:
 const showRejoin = ref(null);
 watch(() => props.rejoin, (r) => (showRejoin.value = r), { immediate: true });
 const issueRejoin = (student) => send('post', `${base.value}/players/${student.id}/rejoin`);
+
+// ---- Scores and results ----
+const scoreboard = computed(() => [...props.civilizations].sort((a, b) => b.score - a.score));
+const showResults = ref(false);
+// Opens once the last turn's moves have been replayed on the board.
+watch(() => !!props.results, (has) => { if (has) setTimeout(() => (showResults.value = true), 3500); }, { immediate: true });
+const eventText = (e) => ({
+    explosion: `💥 ${e.label} exploded`,
+    kill: `${e.killerLabel} sank ${e.victimLabel}`,
+    flip_kill: `🪙 ${e.killerLabel} won a flip, sank ${e.victimLabel}`,
+    flip_no_effect: `🪙 ${e.killerLabel} won a flip vs ${e.victimLabel} (already sunk)`,
+})[e.type] ?? '';
 </script>
 
 <template>
@@ -149,13 +164,18 @@ const issueRejoin = (student) => send('post', `${base.value}/players/${student.i
                 </button>
             </div>
 
-            <!-- Turn done -->
-            <div v-else-if="playing" class="space-y-3 rounded-lg bg-sky-900 p-3">
-                <p class="text-lg font-bold">Turn {{ game.turnNumber }} done</p>
+            <!-- Turn done (or game over) -->
+            <div v-else-if="playing || finished" class="space-y-3 rounded-lg bg-sky-900 p-3">
+                <p class="text-lg font-bold">{{ finished ? 'Game over' : `Turn ${game.turnNumber} done` }}</p>
                 <p class="text-sky-300">
                     {{ lastTurn?.firstSide === 'persian' ? 'Persian moved first, then Greek.' : 'Greek moved first, then Persian.' }}
                 </p>
+                <ul v-if="lastTurn?.events?.length" class="max-h-40 space-y-0.5 overflow-y-auto text-xs text-sky-100">
+                    <li v-for="(e, i) in lastTurn.events" :key="i">{{ eventText(e) }}</li>
+                </ul>
+                <p v-else class="text-xs text-sky-400">No hits this turn.</p>
                 <button
+                    v-if="!finished"
                     type="button"
                     :disabled="busy || !!turn.beginProblem"
                     class="w-full rounded-lg bg-emerald-500 px-3 py-3 text-lg font-bold text-sky-950 hover:bg-emerald-400 disabled:opacity-40"
@@ -163,7 +183,25 @@ const issueRejoin = (student) => send('post', `${base.value}/players/${student.i
                 >
                     Begin turn {{ game.turnNumber + 1 }}
                 </button>
-                <p class="text-xs text-sky-400">Kills and scores are not built yet (coming next).</p>
+                <button
+                    v-else
+                    type="button"
+                    class="w-full rounded-lg bg-amber-400 px-3 py-3 text-lg font-bold text-sky-950 hover:bg-amber-300"
+                    @click="showResults = true"
+                >
+                    Show results
+                </button>
+            </div>
+
+            <!-- Scores: the teacher sees every civilization (students see only their own) -->
+            <div v-if="playing || finished" class="rounded-lg bg-sky-900 p-3">
+                <p class="font-semibold">Scores</p>
+                <ul class="mt-1 space-y-0.5">
+                    <li v-for="civ in scoreboard" :key="civ.id" class="flex justify-between">
+                        <span :class="civ.side === 'persian' ? 'text-amber-300' : 'text-sky-300'">{{ civ.name }}</span>
+                        <span class="font-bold">{{ civ.score }}</span>
+                    </li>
+                </ul>
             </div>
 
             <p v-if="errors.turn" class="rounded-lg bg-rose-900/70 p-2">{{ errors.turn }}</p>
@@ -219,6 +257,16 @@ const issueRejoin = (student) => send('post', `${base.value}/players/${student.i
                 </details>
             </div>
         </aside>
+
+        <!-- Final results, shown after the last turn's moves are replayed -->
+        <div v-if="showResults && results" class="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-sky-950/85 p-6" @click.self="showResults = false">
+            <div class="w-full max-w-2xl space-y-3">
+                <Results :results="results" />
+                <p class="text-center">
+                    <button type="button" class="rounded-lg bg-sky-700 px-6 py-2 font-semibold text-white" @click="showResults = false">Show the board</button>
+                </p>
+            </div>
+        </div>
 
         <!-- Rejoin code, shown big so the student can copy it from the projector -->
         <div v-if="showRejoin" class="fixed inset-0 z-30 flex items-center justify-center bg-sky-950/80 p-6" @click.self="showRejoin = null">

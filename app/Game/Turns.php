@@ -6,7 +6,9 @@ use App\Enums\GameStatus;
 use App\Enums\Side;
 use App\Enums\TurnPhase;
 use App\Models\Boat;
+use App\Models\Civilization;
 use App\Models\Game;
+use App\Models\Kill;
 use App\Models\Move;
 use App\Models\Player;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +18,7 @@ use Illuminate\Validation\ValidationException;
  * The turn cycle (Jason): every student enters two commands per boat at the
  * same time; one timer ends entry for both sides (the teacher may end it
  * early, which works exactly like the timer running out); any blank becomes 0;
- * then all boats move. Kills and scoring come later (PM-0007).
+ * then all boats move, kills are worked out (Combat) and points recorded.
  */
 final class Turns
 {
@@ -32,6 +34,9 @@ final class Turns
     {
         if ($game->status === GameStatus::Lobby) {
             return 'Start the game first.';
+        }
+        if ($game->status === GameStatus::Finished) {
+            return 'The game is over.';
         }
         if ($game->status === GameStatus::Playing && $game->turn_phase === TurnPhase::Entry) {
             return 'This turn is still running.';
@@ -61,7 +66,7 @@ final class Turns
             ]);
 
             $now = now();
-            Move::insert($game->boats()->pluck('id')->map(fn (int $id) => [
+            Move::insert($game->boats()->whereNull('destroyed_turn')->pluck('id')->map(fn (int $id) => [
                 'game_id' => $game->id,
                 'boat_id' => $id,
                 'turn_number' => $turn,
@@ -87,8 +92,8 @@ final class Turns
             || now()->greaterThan($game->turn_ends_at->copy()->addSeconds(self::GRACE_SECONDS))) {
             throw ValidationException::withMessages(['commands' => 'Time is up for this turn.']);
         }
-        if ($boat->stuck) {
-            throw ValidationException::withMessages(['commands' => "{$boat->label()} is stuck and cannot move."]);
+        if (! $boat->isAfloat()) {
+            throw ValidationException::withMessages(['commands' => "{$boat->label()} has been destroyed."]);
         }
 
         $commands = [];
@@ -124,8 +129,8 @@ final class Turns
 
     public static function declareLastTurn(Game $game, bool $declared): void
     {
-        if ($game->status === GameStatus::Lobby) {
-            throw ValidationException::withMessages(['turn' => 'Start the game first.']);
+        if ($game->status === GameStatus::Lobby || $game->status === GameStatus::Finished) {
+            throw ValidationException::withMessages(['turn' => $game->status === GameStatus::Lobby ? 'Start the game first.' : 'The game is over.']);
         }
         $game->update(['last_turn_declared' => $declared]);
     }
@@ -149,15 +154,17 @@ final class Turns
                 return;
             }
 
-            $moves = Move::with('boat')->where('game_id', $game->id)
-                ->where('turn_number', $game->turn_number)->where('resolved', false)->get();
+            $turn = $game->turn_number;
+            $moves = Move::with('boat.player.civilization')->where('game_id', $game->id)
+                ->where('turn_number', $turn)->where('resolved', false)->get();
 
-            // Both sides' commands are applied before anything else happens;
-            // only end positions matter, so the order here does not change the result.
+            // 1. Movement: both sides' commands are applied before any kills.
+            $log = [];
+            $afloat = [];
             foreach ($moves as $move) {
                 $boat = $move->boat;
                 $commands = [Command::normalize($move->command_1), Command::normalize($move->command_2)];
-                $result = Movement::apply($boat->row, $boat->col, $boat->facing, $commands, $boat->stuck);
+                $result = Movement::apply($boat->row, $boat->col, $boat->facing, $commands);
 
                 $move->update([
                     'command_1' => $commands[0],
@@ -169,17 +176,90 @@ final class Turns
                     'to_row' => $result['row'],
                     'to_col' => $result['col'],
                     'to_facing' => $result['facing'],
-                    'stuck_at_command' => $result['stuckAtCommand'],
+                    'exploded_at_command' => $result['explodedAtCommand'],
                 ]);
-                $boat->update([
-                    'row' => $result['row'],
-                    'col' => $result['col'],
-                    'facing' => $result['facing'],
-                    'stuck' => $result['stuck'],
-                ]);
+                $boat->fill(['row' => $result['row'], 'col' => $result['col'], 'facing' => $result['facing']]);
+
+                if ($result['exploded']) {
+                    // Explodes at once: no part in this turn's attacks, and no points for anyone.
+                    $boat->fill(['destroyed_turn' => $turn, 'fate' => 'exploded']);
+                    $log[] = ['type' => 'explosion', 'boat' => $boat->id, 'label' => $boat->label(), 'side' => $boat->side->value];
+                } else {
+                    $afloat[$boat->id] = $boat;
+                }
+                $boat->save();
             }
 
-            $game->update(['turn_phase' => TurnPhase::Review, 'turn_ends_at' => null]);
+            // 2. Combat among the boats still afloat.
+            $combat = Combat::resolve(
+                array_values(array_map(fn (Boat $b) => [
+                    'id' => $b->id, 'side' => $b->side, 'civ' => $b->player->civilization_id,
+                    'row' => $b->row, 'col' => $b->col, 'facing' => $b->facing,
+                ], $afloat)),
+                fn () => app(CoinFlipper::class)->flip(),
+            );
+
+            $now = now();
+            foreach ($combat['kills'] as $k) {
+                Kill::create([
+                    'game_id' => $game->id, 'turn_number' => $turn, 'victim_boat_id' => $k['victim'],
+                    'killer_boat_id' => $k['killer'], 'civilization_id' => $k['civ'], 'kind' => $k['kind'],
+                ]);
+                $log[] = [
+                    'type' => $k['kind'] === 'clean' ? 'kill' : 'flip_kill',
+                    'killer' => $k['killer'], 'killerLabel' => $afloat[$k['killer']]->label(),
+                    'victim' => $k['victim'], 'victimLabel' => $afloat[$k['victim']]->label(),
+                ];
+            }
+            foreach ($combat['flips'] as $flip) {
+                if (! $flip['effective']) {
+                    // Winner's flip did nothing because the loser was already sunk by a clean kill.
+                    $loser = $flip['winner'] === $flip['greek'] ? $flip['persian'] : $flip['greek'];
+                    $log[] = [
+                        'type' => 'flip_no_effect',
+                        'killer' => $flip['winner'], 'killerLabel' => $afloat[$flip['winner']]->label(),
+                        'victim' => $loser, 'victimLabel' => $afloat[$loser]->label(),
+                    ];
+                }
+            }
+            foreach ($combat['sunk'] as $id) {
+                $afloat[$id]->update(['destroyed_turn' => $turn, 'fate' => 'sunk']);
+                unset($afloat[$id]);
+            }
+
+            // 3. End of game: after the declared last turn, or when a side has no boats left.
+            $sidesLeft = $game->boats()->whereNull('destroyed_turn')->distinct()->pluck('side')->all();
+            $endReason = $game->last_turn_declared ? 'last_turn' : (count($sidesLeft) < 2 ? 'wiped_out' : null);
+
+            $update = [
+                'turn_phase' => TurnPhase::Review,
+                'turn_ends_at' => null,
+                'turn_log' => [
+                    'killers' => $combat['killers'],
+                    'sunk' => $combat['sunk'],
+                    'exploded' => array_values(array_column(array_filter($log, fn ($e) => $e['type'] === 'explosion'), 'boat')),
+                    'events' => $log,
+                ],
+            ];
+
+            if ($endReason !== null) {
+                $statue = Combat::statue(array_values(array_map(
+                    fn (Boat $b) => ['side' => $b->side, 'row' => $b->row, 'col' => $b->col],
+                    $afloat,
+                )));
+                if ($statue['winner'] !== 'tie') {
+                    Civilization::where('game_id', $game->id)->where('side', $statue['winner'])
+                        ->update(['statue_points' => Rules::STATUE_POINTS]);
+                }
+                $update += [
+                    'status' => GameStatus::Finished,
+                    'statue_winner' => $statue['winner'],
+                    'end_reason' => $endReason,
+                ];
+                $update['turn_log']['statue'] = $statue;
+            }
+
+            $game->update($update);
         });
     }
 }

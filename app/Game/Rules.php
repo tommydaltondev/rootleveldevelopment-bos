@@ -13,6 +13,9 @@ final class Rules
 
     public const TAGLINE = 'It is September 480 BC';
 
+    /** Points for every civilization on the side holding the statue at the end of the game. */
+    public const STATUE_POINTS = 3;
+
     /** 16 x 16 squares, so 17 x 17 intersections, indexed 0..16. */
     public const BOARD_INTERSECTIONS = 17;
 

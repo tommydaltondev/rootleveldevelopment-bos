@@ -7,11 +7,13 @@ use App\Enums\GameMode;
 use App\Enums\GameStatus;
 use App\Enums\Side;
 use App\Enums\TurnPhase;
+use App\Game\CoinFlipper;
 use App\Game\Lobby;
 use App\Game\Placement;
 use App\Models\Boat;
 use App\Models\Civilization;
 use App\Models\Game;
+use App\Models\Kill;
 use App\Models\Move;
 use App\Models\Player;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -158,18 +160,141 @@ class TurnTest extends TestCase
         $this->assertSame(1, $this->boat('P1')->row);
     }
 
-    public function test_a_boat_that_hits_the_edge_is_stuck_for_the_rest_of_the_game(): void
+    public function test_a_boat_that_hits_the_edge_explodes(): void
     {
         $this->placeAll();
         $this->teacher()->post("/games/{$this->game->code}/teacher/turns");
         $this->enter('G2', ['r', 'f']); // 16,16 facing east: off the board
         $this->teacher()->post("/games/{$this->game->code}/teacher/turns/end");
 
-        $this->assertTrue($this->boat('G2')->stuck);
-        $this->assertSame([16, 16], [$this->boat('G2')->row, $this->boat('G2')->col]);
+        $g2 = $this->boat('G2');
+        $this->assertSame(['exploded', 1, 16, 16], [$g2->fate, $g2->destroyed_turn, $g2->row, $g2->col]);
+        $this->assertSame(0, Kill::count()); // nobody scores for an explosion
 
+        // Shown (exploding) on the board for the rest of this turn...
+        $this->teacher()->get("/games/{$this->game->code}/teacher")->assertInertia(fn (Assert $page) => $page
+            ->has('boats', 8)
+            ->where('lastTurn.exploded', [$g2->id])
+            ->where('turn.movable', 7)
+        );
+
+        // ...then gone: no commands next turn.
         $this->teacher()->post("/games/{$this->game->code}/teacher/turns")->assertSessionHasNoErrors();
         $this->enter('G2', ['l', 'f'])->assertSessionHasErrors('commands');
+        $this->teacher()->get("/games/{$this->game->code}/teacher")->assertInertia(fn (Assert $page) => $page->has('boats', 7));
+    }
+
+    /** Put boats anywhere (tests only: real placement is limited to start zones). */
+    private function setBoat(string $label, int $row, int $col, Facing $facing): void
+    {
+        $this->boat($label)->update(compact('row', 'col', 'facing'));
+    }
+
+    private function coin(bool $greekWins): void
+    {
+        $this->app->instance(CoinFlipper::class, new class($greekWins) extends CoinFlipper
+        {
+            public function __construct(private bool $greekWins) {}
+
+            public function flip(): bool
+            {
+                return $this->greekWins;
+            }
+        });
+    }
+
+    public function test_a_clean_kill_scores_for_the_civilization_and_only_it_sees_its_score(): void
+    {
+        $this->placeAll();
+        $this->setBoat('G1', 10, 5, Facing::North);
+        $this->setBoat('P1', 9, 5, Facing::East);
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns");
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns/end");
+
+        $p1 = $this->boat('P1');
+        $this->assertSame(['sunk', 1], [$p1->fate, $p1->destroyed_turn]);
+
+        $this->teacher()->get("/games/{$this->game->code}/teacher")->assertInertia(fn (Assert $page) => $page
+            ->where('civilizations.0.name', 'Athens')->where('civilizations.0.score', 1)
+            ->where('civilizations.1.name', 'Persia')->where('civilizations.1.score', 0)
+            ->where('lastTurn.killers', [$this->boat('G1')->id])
+            ->where('lastTurn.sunk', [$p1->id])
+        );
+
+        $this->get('/play/'.$this->tokens['Athens'][0])->assertInertia(fn (Assert $page) => $page
+            ->where('seat.score', 1)
+            ->missing('civilizations')
+            ->where('results', null)
+            ->where('lastTurn.killers', [$this->boat('G1')->id])
+            ->where('lastTurn.events.0.type', 'kill')
+        );
+        // The Persian student whose boat was sunk sees it (red), and their own score only.
+        $this->get('/play/'.$this->tokens['Persia'][0])->assertInertia(fn (Assert $page) => $page
+            ->where('seat.score', 0)
+            ->where('lastTurn.sunk', [$p1->id])
+            ->where('lastTurn.killers', [])
+        );
+    }
+
+    public function test_enemy_boats_on_the_same_intersection_flip_a_coin(): void
+    {
+        $this->placeAll();
+        $this->setBoat('G3', 6, 6, Facing::North);
+        $this->setBoat('P3', 6, 6, Facing::South);
+        $this->coin(greekWins: false);
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns");
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns/end");
+
+        $this->assertSame('sunk', $this->boat('G3')->fate);
+        $this->assertNull($this->boat('P3')->fate);
+        $this->assertSame('coin', Kill::firstOrFail()->kind);
+    }
+
+    public function test_the_declared_last_turn_ends_the_game_with_statue_points_and_results_for_everyone(): void
+    {
+        $this->placeAll();
+        // Greek boats on two of the four statue spots, one Persian boat on another (facing away from everyone).
+        $this->setBoat('G4', 7, 8, Facing::North);
+        $this->setBoat('G2', 8, 7, Facing::West);
+        $this->setBoat('P4', 8, 9, Facing::East);
+        $this->setBoat('G1', 10, 5, Facing::North);
+        $this->setBoat('P1', 9, 5, Facing::East); // G1 sinks P1
+
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns");
+        $this->teacher()->post("/games/{$this->game->code}/teacher/last-turn", ['declared' => true]);
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns/end");
+
+        $game = $this->game->fresh();
+        $this->assertSame([GameStatus::Finished, 'greek', 'last_turn'], [$game->status, $game->statue_winner, $game->end_reason]);
+
+        $this->get('/play/'.$this->tokens['Persia'][1])->assertInertia(fn (Assert $page) => $page
+            ->where('results.winners', ['Athens'])
+            ->where('results.civilizations.0.name', 'Athens')
+            ->where('results.civilizations.0.kills', 1)
+            ->where('results.civilizations.0.statue', 3)
+            ->where('results.civilizations.0.total', 4)
+            ->where('results.civilizations.1.total', 0)
+            ->where('results.statue.greek', 2)
+            ->where('results.statue.persian', 1)
+        );
+
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns")->assertSessionHasErrors('turn');
+    }
+
+    public function test_the_game_ends_when_a_side_has_no_boats_left(): void
+    {
+        $this->placeAll();
+        foreach (['P1', 'P2', 'P3', 'P4'] as $i => $label) {
+            $this->setBoat($label, 0, $i * 2, Facing::North); // one step forward leaves the board
+        }
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns");
+        foreach (['P1', 'P2', 'P3', 'P4'] as $label) {
+            $this->enter($label, ['f', null]);
+        }
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns/end");
+
+        $game = $this->game->fresh();
+        $this->assertSame([GameStatus::Finished, 'wiped_out'], [$game->status, $game->end_reason]);
     }
 
     public function test_turn_two_shows_persian_first(): void

@@ -2,6 +2,7 @@
 import { Head, router, usePage, usePoll } from '@inertiajs/vue3';
 import { computed, reactive, ref } from 'vue';
 import Board from '../../Components/Board.vue';
+import Results from '../../Components/Results.vue';
 import { clock, useCountdown } from '../../Composables/useCountdown.js';
 
 const props = defineProps({
@@ -10,9 +11,11 @@ const props = defineProps({
     board: { type: Object, required: true },
     placeUrl: { type: String, required: true },
     lastTurn: { type: Object, default: null },
+    results: { type: Object, default: null },
+    boatsLeft: { type: Number, default: 0 },
 });
 
-usePoll(2000, { only: ['game', 'seat', 'lastTurn'] });
+usePoll(2000, { only: ['game', 'seat', 'lastTurn', 'results', 'boatsLeft'] });
 
 const page = usePage();
 const error = computed(() => {
@@ -22,7 +25,8 @@ const error = computed(() => {
 const sideLabel = computed(() => ({ greek: 'Greek', persian: 'Persian' })[props.seat.side] ?? null);
 const zone = computed(() => (props.seat.side ? props.board.startZones[props.seat.side] : null));
 const placing = computed(() => props.game.status === 'placement');
-const playing = computed(() => props.game.status === 'playing');
+const finished = computed(() => props.game.status === 'finished');
+const playing = computed(() => props.game.status === 'playing' || finished.value);
 const entering = computed(() => playing.value && props.game.turnPhase === 'entry');
 const secondsLeft = useCountdown(() => props.game);
 const timeUp = computed(() => entering.value && secondsLeft.value === 0);
@@ -82,7 +86,7 @@ const drafts = reactive({});
 const commandsFor = (boat) => drafts[boat.id] ?? boat.commands ?? [null, null];
 
 const choose = (boat, slot, value) => {
-    if (!entering.value || timeUp.value || boat.stuck) return;
+    if (!entering.value || timeUp.value || boat.fate) return;
     const next = [...commandsFor(boat)];
     next[slot] = next[slot] === value ? null : value; // tap again to clear
     drafts[boat.id] = next;
@@ -95,7 +99,15 @@ const choose = (boat, slot, value) => {
     });
 };
 
-const readyCount = computed(() => props.seat.boats.filter((b) => b.stuck || commandsFor(b).every((c) => c !== null)).length);
+const readyCount = computed(() => props.seat.boats.filter((b) => commandsFor(b).every((c) => c !== null)).length);
+
+// What happened to this student's boats in the last turn, in plain words.
+const eventText = (e) => ({
+    explosion: `💥 ${e.label} crashed and exploded!`,
+    kill: `${e.killerLabel} sank ${e.victimLabel}.`,
+    flip_kill: `🪙 Coin flip: ${e.killerLabel} won and sank ${e.victimLabel}.`,
+    flip_no_effect: `🪙 Coin flip: ${e.killerLabel} won against ${e.victimLabel}, but ${e.victimLabel} was already sunk.`,
+})[e.type] ?? '';
 const facingWord = { north: 'north', east: 'east', south: 'south', west: 'west' };
 </script>
 
@@ -111,10 +123,15 @@ const facingWord = { north: 'north', east: 'east', south: 'south', west: 'west' 
                         <span v-if="seat.boats.length" class="ml-2 font-mono font-semibold text-sky-50">{{ seat.boats.map((b) => b.label).join(' ') }}</span>
                     </p>
                 </div>
-                <p class="text-sm text-sky-400">Game {{ game.code }} · keep this page open</p>
+                <div class="text-right">
+                    <p v-if="playing" class="text-2xl font-bold">Score: {{ seat.score }}</p>
+                    <p class="text-sm text-sky-400">Game {{ game.code }} · keep this page open</p>
+                </div>
             </header>
 
-            <p v-if="game.lastTurnDeclared && playing" class="rounded-xl bg-rose-700 px-5 py-3 text-center text-xl font-bold">
+            <Results v-if="finished && results" :results="results" :highlight="seat.civilization" />
+
+            <p v-if="game.lastTurnDeclared && playing && !finished" class="rounded-xl bg-rose-700 px-5 py-3 text-center text-xl font-bold">
                 Last turn! The teacher has announced this is the final turn.
             </p>
 
@@ -182,8 +199,12 @@ const facingWord = { north: 'north', east: 'east', south: 'south', west: 'west' 
 
                 <!-- Turns -->
                 <aside v-else-if="playing" class="space-y-4">
+                    <p v-if="boatsLeft === 0" class="rounded-xl bg-slate-700 p-4">
+                        All your boats are gone. Help your teammates plan their moves!
+                    </p>
+
                     <section class="flex items-center justify-between rounded-xl bg-sky-900 p-4">
-                        <h2 class="text-xl font-bold">Turn {{ game.turnNumber }}</h2>
+                        <h2 class="text-xl font-bold">Turn {{ game.turnNumber }}{{ finished ? ' (final)' : '' }}</h2>
                         <p v-if="entering" class="font-mono text-4xl font-bold" :class="secondsLeft <= 10 ? 'text-rose-300' : ''">
                             {{ clock(secondsLeft ?? 0) }}
                         </p>
@@ -201,8 +222,7 @@ const facingWord = { north: 'north', east: 'east', south: 'south', west: 'west' 
                                 <span class="font-mono text-xl font-bold">{{ b.label }}</span>
                                 <span class="text-sm text-sky-300">facing {{ facingWord[b.facing] }}</span>
                             </p>
-                            <p v-if="b.stuck" class="mt-2 rounded bg-rose-900/60 p-2 text-sm">Stuck for the rest of the game.</p>
-                            <div v-else class="mt-2 space-y-2">
+                            <div class="mt-2 space-y-2">
                                 <div v-for="slot in [0, 1]" :key="slot" class="flex items-center gap-1">
                                     <span class="w-5 text-sm text-sky-400">{{ slot + 1 }}</span>
                                     <button
@@ -221,12 +241,17 @@ const facingWord = { north: 'north', east: 'east', south: 'south', west: 'west' 
                         </section>
                     </template>
 
-                    <section v-else class="rounded-xl bg-sky-900 p-4">
-                        <p class="font-semibold">Turn {{ game.turnNumber }} moves are done.</p>
-                        <p class="mt-1 text-sm text-sky-300">
+                    <section v-else class="space-y-2 rounded-xl bg-sky-900 p-4">
+                        <p class="font-semibold">Turn {{ game.turnNumber }} is done.</p>
+                        <ul v-if="lastTurn?.events?.length" class="space-y-1">
+                            <li v-for="(e, i) in lastTurn.events" :key="i" class="rounded bg-sky-950 px-3 py-2">{{ eventText(e) }}</li>
+                        </ul>
+                        <p v-else class="text-sky-300">No hits on your boats this turn.</p>
+                        <p class="text-xs text-sky-400">
+                            Blue ring: made a kill. Red: sunk.
                             {{ lastTurn?.firstSide === 'greek' ? 'Greek boats moved first, then Persian.' : 'Persian boats moved first, then Greek.' }}
-                            Wait for the teacher to begin the next turn.
                         </p>
+                        <p v-if="!finished" class="text-sm text-sky-300">Wait for the teacher to begin the next turn.</p>
                     </section>
                 </aside>
             </div>

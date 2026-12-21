@@ -8,6 +8,7 @@ use App\Enums\TurnPhase;
 use App\Models\Boat;
 use App\Models\Civilization;
 use App\Models\Game;
+use App\Models\Kill;
 use App\Models\Move;
 use App\Models\Player;
 
@@ -31,6 +32,54 @@ final class Presenter
             'turnEndsAt' => $game->turn_ends_at?->getTimestampMs(),
             'serverNow' => now()->getTimestampMs(),
             'lastTurnDeclared' => (bool) $game->last_turn_declared,
+            'endReason' => $game->end_reason,
+        ];
+    }
+
+    /** Kill points per civilization (one per distinct enemy boat sunk). @return array<int, int> */
+    public static function killPoints(Game $game): array
+    {
+        return Kill::where('game_id', $game->id)
+            ->selectRaw('civilization_id, count(distinct victim_boat_id) as points')
+            ->groupBy('civilization_id')->pluck('points', 'civilization_id')
+            ->map(fn ($p) => (int) $p)->all();
+    }
+
+    /**
+     * Boats drawn on the board: those afloat, plus those destroyed in the turn
+     * being shown (so the explosion and the red "sunk" highlight can be seen).
+     */
+    public static function visible(Game $game, Boat $boat): bool
+    {
+        return $boat->destroyed_turn === null
+            || ($boat->destroyed_turn === $game->turn_number && $game->turn_phase === TurnPhase::Review);
+    }
+
+    /** Final scores for everyone once the game is over. */
+    public static function results(Game $game): ?array
+    {
+        if ($game->status !== GameStatus::Finished) {
+            return null;
+        }
+
+        $points = self::killPoints($game);
+        $civs = $game->civilizations()->withCount(['players'])->get()->map(fn (Civilization $civ) => [
+            'name' => $civ->name,
+            'side' => $civ->side?->value,
+            'kills' => $points[$civ->id] ?? 0,
+            'statue' => $civ->statue_points,
+            'total' => ($points[$civ->id] ?? 0) + $civ->statue_points,
+            'boatsLeft' => Boat::whereIn('player_id', $civ->players()->pluck('id'))->whereNull('destroyed_turn')->count(),
+        ])->sortByDesc('total')->values();
+
+        $best = $civs->max('total');
+
+        return [
+            'civilizations' => $civs->all(),
+            'winners' => $civs->where('total', $best)->pluck('name')->values()->all(),
+            'statue' => $game->turn_log['statue'] ?? null,
+            'statueWinner' => $game->statue_winner,
+            'endReason' => $game->end_reason,
         ];
     }
 
@@ -52,13 +101,23 @@ final class Presenter
                 'row' => $m->from_row,
                 'col' => $m->from_col,
                 'facing' => $m->from_facing?->value,
-                'stuckAtCommand' => $m->stuck_at_command,
+                'explodedAtCommand' => $m->exploded_at_command,
             ]]);
+
+        $log = $game->turn_log ?? [];
+        $mine = array_flip($boatIds);
+        $only = fn (array $ids) => array_values(array_filter($ids, fn ($id) => isset($mine[$id])));
 
         return [
             'number' => $game->turn_number,
             'firstSide' => Turns::firstSide($game->turn_number)->value,
             'from' => (object) $from->all(),
+            'killers' => $only($log['killers'] ?? []),
+            'sunk' => $only($log['sunk'] ?? []),
+            'exploded' => $only($log['exploded'] ?? []),
+            // Events that involve at least one of these boats.
+            'events' => array_values(array_filter($log['events'] ?? [], fn (array $e) => isset($mine[$e['boat'] ?? 0])
+                || isset($mine[$e['killer'] ?? 0]) || isset($mine[$e['victim'] ?? 0]))),
         ];
     }
 
@@ -83,8 +142,10 @@ final class Presenter
         $game->load(['civilizations.players.boats']);
 
         $boats = $game->civilizations->flatMap(fn (Civilization $civ) => $civ->players->flatMap(
-            fn (Player $p) => $p->boats->map(fn (Boat $b) => [...$b->toBoard(), 'civilization' => $civ->name])
+            fn (Player $p) => $p->boats->filter(fn (Boat $b) => self::visible($game, $b))
+                ->map(fn (Boat $b) => [...$b->toBoard(), 'civilization' => $civ->name])
         ))->values();
+        $points = self::killPoints($game);
 
         $entering = $game->status === GameStatus::Playing && $game->turn_phase === TurnPhase::Entry;
         $entered = $entering
@@ -104,7 +165,8 @@ final class Presenter
             ])->all(),
             // Counts only: the projected teacher screen never shows a student's commands.
             'entered' => $civ->players->sum(fn (Player $p) => $p->boats->filter(fn (Boat $b) => $entered->has($b->id))->count()),
-            'movable' => $civ->players->sum(fn (Player $p) => $p->boats->where('stuck', false)->count()),
+            'movable' => $civ->players->sum(fn (Player $p) => $p->boats->whereNull('destroyed_turn')->count()),
+            'score' => ($points[$civ->id] ?? 0) + $civ->statue_points,
         ])->all();
 
         $studentsBySide = [];
@@ -133,9 +195,10 @@ final class Presenter
             'turn' => [
                 'beginProblem' => $game->status === GameStatus::Lobby ? null : Turns::beginProblem($game),
                 'entered' => $entered->count(),
-                'movable' => $boats->where('stuck', false)->count(),
+                'movable' => $game->boats()->whereNull('destroyed_turn')->count(),
             ],
             'lastTurn' => self::lastTurn($game, $boats->pluck('id')->all()),
+            'results' => self::results($game),
         ];
     }
 
@@ -154,14 +217,18 @@ final class Presenter
             'seat' => [
                 'civilization' => $civ->name,
                 'side' => $civ->side?->value,
-                'boats' => $player->boats->map(fn (Boat $b) => [
+                // Only this civilization's score (Jason); everyone's appears in results at the end.
+                'score' => (self::killPoints($game)[$civ->id] ?? 0) + $civ->statue_points,
+                'boats' => $player->boats->filter(fn (Boat $b) => self::visible($game, $b))->values()->map(fn (Boat $b) => [
                     ...$b->toBoard(),
                     'commands' => [$commands->get($b->id)?->command_1, $commands->get($b->id)?->command_2],
                 ])->all(),
             ],
             'board' => self::board(),
             'placeUrl' => url("/play/{$token}/boats"),
+            'boatsLeft' => $player->boats->whereNull('destroyed_turn')->count(),
             'lastTurn' => self::lastTurn($game, $player->boats->pluck('id')->all()),
+            'results' => self::results($game),
         ];
     }
 }

@@ -12,7 +12,7 @@ class MovementTest extends TestCase
     public function test_forward_moves_one_intersection_in_the_facing_direction(): void
     {
         $r = Movement::apply(14, 3, Facing::North, ['f', '0']);
-        $this->assertSame([13, 3, Facing::North, false], [$r['row'], $r['col'], $r['facing'], $r['stuck']]);
+        $this->assertSame([13, 3, Facing::North, false], [$r['row'], $r['col'], $r['facing'], $r['exploded']]);
 
         $r = Movement::apply(14, 3, Facing::East, ['f', 'f']);
         $this->assertSame([14, 5], [$r['row'], $r['col']]);
@@ -20,11 +20,9 @@ class MovementTest extends TestCase
 
     public function test_commands_apply_in_order(): void
     {
-        // Turn right, then forward: ends one step east.
         $r = Movement::apply(14, 3, Facing::North, ['r', 'f']);
         $this->assertSame([14, 4, Facing::East], [$r['row'], $r['col'], $r['facing']]);
 
-        // Forward, then turn left: one step north, facing west.
         $r = Movement::apply(14, 3, Facing::North, ['f', 'l']);
         $this->assertSame([13, 3, Facing::West], [$r['row'], $r['col'], $r['facing']]);
     }
@@ -38,28 +36,22 @@ class MovementTest extends TestCase
     public function test_stay_does_nothing(): void
     {
         $r = Movement::apply(2, 2, Facing::South, ['0', '0']);
-        $this->assertSame([2, 2, Facing::South, false], [$r['row'], $r['col'], $r['facing'], $r['stuck']]);
+        $this->assertSame([2, 2, Facing::South, false], [$r['row'], $r['col'], $r['facing'], $r['exploded']]);
     }
 
-    public function test_hitting_the_boundary_leaves_the_boat_stuck_in_place(): void
+    public function test_hitting_the_edge_explodes_the_boat_where_it_is(): void
     {
-        $r = Movement::apply(0, 4, Facing::North, ['f', 'r']);
-        $this->assertSame([0, 4, Facing::North, true, 1], [$r['row'], $r['col'], $r['facing'], $r['stuck'], $r['stuckAtCommand']]);
+        $r = Movement::apply(0, 4, Facing::North, ['f', 'r']); // the right turn never happens
+        $this->assertSame([0, 4, Facing::North, true, 1], [$r['row'], $r['col'], $r['facing'], $r['exploded'], $r['explodedAtCommand']]);
 
         $r = Movement::apply(16, 15, Facing::East, ['f', 'f']); // second step leaves the board
-        $this->assertSame([16, 16, true, 2], [$r['row'], $r['col'], $r['stuck'], $r['stuckAtCommand']]);
+        $this->assertSame([16, 16, true, 2], [$r['row'], $r['col'], $r['exploded'], $r['explodedAtCommand']]);
     }
 
-    public function test_hitting_the_island_leaves_the_boat_stuck_in_place(): void
+    public function test_hitting_the_island_explodes_the_boat(): void
     {
         $r = Movement::apply(9, 8, Facing::North, ['f', 'l']);
-        $this->assertSame([9, 8, Facing::North, true], [$r['row'], $r['col'], $r['facing'], $r['stuck']]);
-    }
-
-    public function test_a_stuck_boat_ignores_later_commands(): void
-    {
-        $r = Movement::apply(0, 4, Facing::North, ['r', 'f'], stuck: true);
-        $this->assertSame([0, 4, Facing::North, true, null], [$r['row'], $r['col'], $r['facing'], $r['stuck'], $r['stuckAtCommand']]);
+        $this->assertSame([9, 8, Facing::North, true], [$r['row'], $r['col'], $r['facing'], $r['exploded']]);
     }
 
     public function test_blank_commands_become_stay_and_letters_are_case_insensitive(): void

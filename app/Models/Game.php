@@ -16,7 +16,7 @@ class Game extends Model
 
     protected $fillable = [
         'code', 'teacher_token_hash', 'mode', 'status', 'turn_seconds', 'boats_per_player',
-        'turn_number', 'turn_phase', 'turn_ends_at', 'last_turn_declared',
+        'turn_number', 'turn_phase', 'turn_ends_at', 'last_turn_declared', 'turn_log', 'statue_winner', 'end_reason',
     ];
 
     protected $hidden = ['teacher_token_hash'];
@@ -32,6 +32,7 @@ class Game extends Model
             'turn_phase' => TurnPhase::class,
             'turn_ends_at' => 'datetime',
             'last_turn_declared' => 'boolean',
+            'turn_log' => 'array',
         ];
     }
 
