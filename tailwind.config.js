@@ -13,6 +13,8 @@ export default {
         extend: {
             fontFamily: {
                 sans: ['Figtree', ...defaultTheme.fontFamily.sans],
+                // Game title. Chromebooks have no Comic Sans, so they fall back to Comic Neue / a cursive font.
+                title: ['"Comic Sans MS"', '"Comic Sans"', '"Comic Neue"', 'Chalkboard SE', 'cursive'],
             },
         },
     },

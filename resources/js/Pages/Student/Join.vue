@@ -21,7 +21,7 @@ const rejoin = useForm({ code: props.code, rejoin_code: '' });
     <Head title="Join a game" />
     <main class="flex min-h-screen flex-col items-center justify-center gap-6 bg-sky-950 p-6 text-sky-50">
         <header class="text-center">
-            <p class="text-2xl font-bold sm:text-3xl">{{ appName }}</p>
+            <p class="font-title text-2xl font-bold sm:text-3xl">{{ appName }}</p>
             <p class="italic text-amber-200">{{ tagline }}</p>
         </header>
         <form class="w-full max-w-md space-y-5 rounded-xl bg-sky-900 p-8" @submit.prevent="form.post('/join')">

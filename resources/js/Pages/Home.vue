@@ -22,7 +22,7 @@ for (let n = props.limits.minBoatsPerPlayer; n <= props.limits.maxBoatsPerPlayer
     <Head title="Welcome" />
     <main class="min-h-screen bg-sky-950 px-6 py-12 text-sky-50">
         <div class="mx-auto max-w-3xl">
-            <h1 class="text-center text-4xl font-bold tracking-tight sm:text-6xl">{{ appName }}</h1>
+            <h1 class="text-center font-title text-4xl font-bold sm:text-6xl">{{ appName }}</h1>
             <p class="mt-3 text-center text-xl italic text-amber-200">{{ tagline }}</p>
 
             <div class="mt-10 grid gap-6 md:grid-cols-2">
