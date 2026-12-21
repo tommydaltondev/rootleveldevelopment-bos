@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Game\Lobby;
+use App\Game\Presenter;
+use App\Game\Rules;
+use App\Models\Game;
+use App\Models\Player;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * Student joining and the student's own screen. Each seat has a private link
+ * (/play/{token}), so every browser tab can be a different student; this lets
+ * one tester run several students.
+ */
+class StudentController extends Controller
+{
+    public function showJoin(Request $request): Response
+    {
+        return Inertia::render('Student/Join', [
+            'code' => strtoupper((string) $request->query('code', '')),
+            'maxNameLength' => Rules::CIVILIZATION_NAME_MAX_LENGTH,
+        ]);
+    }
+
+    public function join(Request $request): RedirectResponse
+    {
+        $request->merge(['code' => strtoupper(trim((string) $request->input('code')))]);
+        $data = $request->validate([
+            'code' => ['required', 'string', 'exists:games,code'],
+            'civilization_name' => ['required', 'string', 'max:'.Rules::CIVILIZATION_NAME_MAX_LENGTH, 'regex:/\S/u'],
+        ], [
+            'code.exists' => 'No game has that code. Check the code on the teacher\'s screen.',
+        ]);
+
+        $game = Game::where('code', $data['code'])->firstOrFail();
+        [, $token] = Lobby::join($game, $data['civilization_name']);
+
+        return redirect()->route('play.show', $token);
+    }
+
+    public function play(string $token): Response
+    {
+        $player = Player::findByToken($token);
+
+        if ($player === null) {
+            return Inertia::render('Student/SeatMissing');
+        }
+
+        return Inertia::render('Student/Play', Presenter::student($player));
+    }
+}

@@ -1,10 +1,31 @@
 <?php
 
+use App\Http\Controllers\GameController;
+use App\Http\Controllers\StudentController;
+use App\Http\Controllers\TeacherController;
 use Illuminate\Support\Facades\Route;
-use Inertia\Inertia;
 
-Route::get('/', function () {
-    return Inertia::render('Home', [
-        'appName' => config('app.name'),
-    ]);
-})->name('home');
+Route::get('/', [GameController::class, 'home'])->name('home');
+
+// Teacher
+Route::post('/games', [GameController::class, 'store'])
+    ->middleware('throttle:10,1')
+    ->name('games.store');
+
+Route::scopeBindings()->prefix('/games/{game}/teacher')->name('teacher.')->group(function () {
+    Route::get('/', [TeacherController::class, 'show'])->name('show');
+    Route::post('/civilizations/{civilization}/name', [TeacherController::class, 'renameCivilization'])->name('civilizations.rename');
+    Route::post('/civilizations/{civilization}/side', [TeacherController::class, 'assignSide'])->name('civilizations.side');
+    Route::delete('/players/{player}', [TeacherController::class, 'removePlayer'])->name('players.remove');
+    Route::post('/start', [TeacherController::class, 'start'])->name('start');
+});
+
+// Students
+Route::get('/join', [StudentController::class, 'showJoin'])->name('join.show');
+// A whole class usually shares one school IP address, so this limit must allow 36+ joins a minute.
+Route::post('/join', [StudentController::class, 'join'])
+    ->middleware('throttle:200,1')
+    ->name('join.store');
+Route::get('/play/{token}', [StudentController::class, 'play'])
+    ->where('token', '[A-Za-z0-9]{40}')
+    ->name('play.show');
