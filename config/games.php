@@ -1,0 +1,43 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| Game registry
+|--------------------------------------------------------------------------
+|
+| Every game on this site, in menu order. The home page menu is built from
+| this list, and each game's routes are loaded from routes/games/{slug}.php
+| under the URL prefix /{slug} with route names prefixed "{slug}.".
+|
+| visible: false keeps a game off the menu while it is being built. Its
+| pages still work at /{slug} for testing.
+|
+| Conventions for a new game (game-shell/scripts/new-game.ps1 sets these up):
+|   PHP code      app/Games/{Name}/            namespace App\Games\{Name}
+|   Vue pages     resources/js/Games/{Name}/Pages/   Inertia name "{Name}/Pages/..."
+|   Routes        routes/games/{slug}.php
+|   Tests         tests/Feature/{Name}/, tests/Unit/{Name}/
+|   DB tables     prefixed "{slug}_" (The Battle of Salamis predates this
+|                 rule and keeps its unprefixed tables: games, boats, ...)
+|   Shared Vue    resources/js/Shared/ (InfoTip, useCountdown, ...)
+|
+*/
+
+return [
+
+    // Shown in browser tabs and at the top of the menu.
+    'site_name' => 'Classroom Games',
+
+    'games' => [
+
+        'salamis' => [
+            'title' => App\Games\Salamis\Rules::TITLE,
+            'tagline' => App\Games\Salamis\Rules::TAGLINE,
+            'description' => 'Greek and Persian fleets clash around the statue. The teacher runs the board on the projector; students steer their boats from Chromebooks.',
+            'players' => '12 to 36 students',
+            'visible' => true,
+        ],
+
+    ],
+
+];

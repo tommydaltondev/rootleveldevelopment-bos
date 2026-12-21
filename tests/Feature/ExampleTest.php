@@ -7,12 +7,12 @@ use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
-    public function test_the_home_page_renders_through_inertia(): void
+    public function test_the_salamis_start_page_renders_through_inertia(): void
     {
-        $this->get('/')
+        $this->get('/salamis')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Home')
+                ->component('Salamis/Pages/Home')
                 ->where('appName', 'The Battle of Salamis')
                 ->where('tagline', 'It is September 480 BC')
             );

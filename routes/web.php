@@ -1,45 +1,23 @@
 <?php
 
-use App\Http\Controllers\GameController;
-use App\Http\Controllers\StudentController;
-use App\Http\Controllers\TeacherController;
+use App\Http\Controllers\MenuController;
+use App\Http\Controllers\MovedToSalamisController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', [GameController::class, 'home'])->name('home');
+// The game menu.
+Route::get('/', MenuController::class)->name('home');
 
-// Teacher
-Route::post('/games', [GameController::class, 'store'])
-    ->middleware('throttle:10,1')
-    ->name('games.store');
+// Each game in config/games.php gets its routes from routes/games/{slug}.php,
+// under the URL prefix /{slug} with route names prefixed "{slug}.".
+foreach (array_keys(config('games.games', [])) as $slug) {
+    $file = base_path("routes/games/{$slug}.php");
+    if (is_file($file)) {
+        Route::prefix($slug)->name("{$slug}.")->group($file);
+    }
+}
 
-Route::scopeBindings()->prefix('/games/{game}/teacher')->name('teacher.')->group(function () {
-    Route::get('/', [TeacherController::class, 'show'])->name('show');
-    Route::post('/civilizations/{civilization}/name', [TeacherController::class, 'renameCivilization'])->name('civilizations.rename');
-    Route::post('/civilizations/{civilization}/side', [TeacherController::class, 'assignSide'])->name('civilizations.side');
-    Route::delete('/players/{player}', [TeacherController::class, 'removePlayer'])->name('players.remove');
-    Route::post('/start', [TeacherController::class, 'start'])->name('start');
-    Route::post('/players/{player}/rejoin', [TeacherController::class, 'issueRejoin'])->name('players.rejoin');
-    Route::post('/turns', [TeacherController::class, 'beginTurn'])->name('turns.begin');
-    Route::post('/turns/end', [TeacherController::class, 'endTurn'])->name('turns.end');
-    Route::post('/last-turn', [TeacherController::class, 'declareLastTurn'])->name('turns.last');
-});
-
-// Students
-Route::get('/join', [StudentController::class, 'showJoin'])->name('join.show');
-// A whole class usually shares one school IP address, so this limit must allow 36+ joins a minute.
-Route::post('/join', [StudentController::class, 'join'])
-    ->middleware('throttle:200,1')
-    ->name('join.store');
-// Lost page: a single-use code from the teacher. Throttled per IP to stop guessing.
-Route::post('/rejoin', [StudentController::class, 'rejoin'])
-    ->middleware('throttle:30,1')
-    ->name('rejoin');
-Route::get('/play/{token}', [StudentController::class, 'play'])
-    ->where('token', '[A-Za-z0-9]{40}')
-    ->name('play.show');
-Route::post('/play/{token}/boats/{boat}/place', [StudentController::class, 'placeBoat'])
-    ->where(['token' => '[A-Za-z0-9]{40}', 'boat' => '[0-9]+'])
-    ->name('play.boats.place');
-Route::post('/play/{token}/boats/{boat}/commands', [StudentController::class, 'enterCommands'])
-    ->where(['token' => '[A-Za-z0-9]{40}', 'boat' => '[0-9]+'])
-    ->name('play.boats.commands');
+// Addresses from before the menu (2026-12-20) that teachers and students may
+// still have open or bookmarked. They now live under /salamis.
+Route::get('/join', MovedToSalamisController::class);
+Route::get('/play/{token}', MovedToSalamisController::class)->where('token', '[A-Za-z0-9]{40}');
+Route::get('/games/{code}/teacher', MovedToSalamisController::class)->where('code', '[A-Za-z0-9]{1,12}');
