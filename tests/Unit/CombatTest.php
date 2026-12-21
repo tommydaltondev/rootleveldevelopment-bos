@@ -69,23 +69,37 @@ class CombatTest extends TestCase
         $this->assertSame([], $r['flips']);
     }
 
-    public function test_two_boats_aiming_at_each_other_both_sink(): void
+    public function test_only_a_hit_on_the_side_sinks_a_boat(): void
     {
-        // A boat that is being sunk still makes its own kill.
+        // G1 faces north; P1 is directly north of it (Jason's example).
+        foreach (['east' => true, 'west' => true, 'north' => false, 'south' => false] as $facing => $sinks) {
+            $r = Combat::resolve([
+                self::boat(1, Side::Greek, self::ATHENS, 10, 5, Facing::North),
+                self::boat(2, Side::Persian, self::PERSIA, 9, 5, Facing::from($facing)),
+            ], self::noCoin());
+            $this->assertSame($sinks ? [2] : [], $r['sunk'], "P1 facing {$facing}");
+        }
+    }
+
+    public function test_a_boat_being_sunk_still_makes_its_own_kill(): void
+    {
+        // G1 hits P1's side while P1 hits G2's side.
         $r = Combat::resolve([
             self::boat(1, Side::Greek, self::ATHENS, 10, 5, Facing::North),
-            self::boat(2, Side::Persian, self::PERSIA, 9, 5, Facing::South),
+            self::boat(2, Side::Persian, self::PERSIA, 9, 5, Facing::East),
+            self::boat(3, Side::Greek, self::SPARTA, 9, 6, Facing::North),
         ], self::noCoin());
 
-        $this->assertEqualsCanonicalizing([1, 2], $r['sunk']);
+        $this->assertEqualsCanonicalizing([2, 3], $r['sunk']);
         $this->assertSame([self::ATHENS => 1, self::PERSIA => 1], Combat::points($r['kills']));
     }
 
     public function test_two_civilizations_sinking_the_same_boat_each_score(): void
     {
         $r = Combat::resolve([
+            // Hit from both sides at once: from the south and from the north.
             self::boat(1, Side::Greek, self::ATHENS, 10, 5, Facing::North),
-            self::boat(2, Side::Greek, self::SPARTA, 9, 4, Facing::East),
+            self::boat(2, Side::Greek, self::SPARTA, 8, 5, Facing::South),
             self::boat(3, Side::Persian, self::PERSIA, 9, 5, Facing::East),
         ], self::noCoin());
 
@@ -97,7 +111,7 @@ class CombatTest extends TestCase
     {
         $r = Combat::resolve([
             self::boat(1, Side::Greek, self::ATHENS, 10, 5, Facing::North),
-            self::boat(2, Side::Greek, self::ATHENS, 9, 4, Facing::East),
+            self::boat(2, Side::Greek, self::ATHENS, 8, 5, Facing::South),
             self::boat(3, Side::Persian, self::PERSIA, 9, 5, Facing::East),
         ], self::noCoin());
 
@@ -141,7 +155,7 @@ class CombatTest extends TestCase
         // G8 sinks P5. G3's flip against P5 cannot score; P5 still flips against G3.
         $boats = [
             self::boat(3, Side::Greek, self::ATHENS, 6, 6),
-            self::boat(5, Side::Persian, self::PERSIA, 6, 6),
+            self::boat(5, Side::Persian, self::PERSIA, 6, 6, Facing::East), // G8 hits its side
             self::boat(8, Side::Greek, self::SPARTA, 7, 6, Facing::North),
         ];
 
@@ -160,7 +174,7 @@ class CombatTest extends TestCase
         $r = Combat::resolve([
             self::boat(3, Side::Greek, self::ATHENS, 6, 6),
             self::boat(4, Side::Greek, self::ATHENS, 6, 6),
-            self::boat(5, Side::Persian, self::PERSIA, 6, 6),
+            self::boat(5, Side::Persian, self::PERSIA, 6, 6, Facing::East),
             self::boat(8, Side::Greek, self::SPARTA, 7, 6, Facing::North),
         ], self::coin(false, false));
 

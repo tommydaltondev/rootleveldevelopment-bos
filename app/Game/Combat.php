@@ -10,8 +10,10 @@ use App\Enums\Side;
  * Pure logic: no database.
  *
  * - Only Greek and Persian boats sink each other; never the same letter.
- * - Clean kill: every boat sinks each enemy boat on the next intersection
- *   straight ahead. Clean kills are resolved first.
+ * - Clean kill: a boat sinks each enemy boat on the next intersection
+ *   straight ahead, but only if it hits that boat's side (their directions
+ *   cross at a right angle); hitting the front or back does nothing.
+ *   Clean kills are resolved first.
  * - Coin flips, last: every Greek/Persian pair that ended on the same
  *   intersection flips once, all at the same time; the loser sinks and the
  *   winner's civilization scores. A boat that loses one flip still takes
@@ -47,11 +49,11 @@ final class Combat
         $kills = [];
         $cleanlyKilled = [];
 
-        // 1. Clean kills: the next intersection straight ahead.
+        // 1. Clean kills: the next intersection straight ahead, side hits only.
         foreach ($boats as $attacker) {
             [$dr, $dc] = $attacker['facing']->step();
             foreach ($at[($attacker['row'] + $dr).','.($attacker['col'] + $dc)] ?? [] as $target) {
-                if ($target['side'] !== $attacker['side']) {
+                if ($target['side'] !== $attacker['side'] && $attacker['facing']->crosses($target['facing'])) {
                     $kills[] = ['victim' => $target['id'], 'killer' => $attacker['id'], 'civ' => $attacker['civ'], 'kind' => 'clean'];
                     $cleanlyKilled[$target['id']] = true;
                 }

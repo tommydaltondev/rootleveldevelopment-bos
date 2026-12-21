@@ -101,6 +101,20 @@ class TurnTest extends TestCase
         $this->assertSame(8, Move::where('turn_number', 1)->count());
     }
 
+    public function test_the_teacher_can_change_the_turn_length_before_each_turn(): void
+    {
+        $this->placeAll();
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns", ['turn_seconds' => 45])->assertSessionHasNoErrors();
+        $game = $this->game->fresh();
+        $this->assertSame(45, $game->turn_seconds);
+        $this->assertEqualsWithDelta(45, now()->diffInSeconds($game->turn_ends_at), 2);
+
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns/end");
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns", ['turn_seconds' => 5])->assertSessionHasErrors('turn_seconds');
+        $this->teacher()->post("/games/{$this->game->code}/teacher/turns")->assertSessionHasNoErrors(); // keeps 45
+        $this->assertSame(45, $this->game->fresh()->turn_seconds);
+    }
+
     public function test_students_cannot_begin_or_end_turns(): void
     {
         $this->placeAll();

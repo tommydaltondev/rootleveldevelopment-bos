@@ -94,7 +94,11 @@ class TeacherController extends Controller
     public function beginTurn(Request $request, Game $game): RedirectResponse
     {
         $this->authorizeTeacher($request, $game);
-        Turns::begin($game);
+        // The teacher may keep the turn length or type a new one before each turn (Jason).
+        $data = $request->validate([
+            'turn_seconds' => ['nullable', 'integer', 'min:'.Rules::MIN_TURN_SECONDS, 'max:'.Rules::MAX_TURN_SECONDS],
+        ]);
+        Turns::begin($game, isset($data['turn_seconds']) ? (int) $data['turn_seconds'] : null);
 
         return redirect()->route('teacher.show', $game);
     }

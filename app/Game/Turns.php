@@ -49,15 +49,19 @@ final class Turns
         return null;
     }
 
-    public static function begin(Game $game): void
+    /** @param  int|null  $seconds  a new turn length chosen by the teacher for this turn and later ones */
+    public static function begin(Game $game, ?int $seconds = null): void
     {
-        DB::transaction(function () use ($game) {
+        DB::transaction(function () use ($game, $seconds) {
             $game = Game::whereKey($game->id)->lockForUpdate()->firstOrFail();
             if ($problem = self::beginProblem($game)) {
                 throw ValidationException::withMessages(['turn' => $problem]);
             }
 
             $turn = $game->turn_number + 1;
+            if ($seconds !== null) {
+                $game->turn_seconds = $seconds;
+            }
             $game->update([
                 'status' => GameStatus::Playing,
                 'turn_number' => $turn,

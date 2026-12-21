@@ -32,6 +32,12 @@ enum Facing: string
         };
     }
 
+    /** True when the two directions cross at a right angle (north/south vs east/west). */
+    public function crosses(self $other): bool
+    {
+        return in_array($this, [self::North, self::South], true) !== in_array($other, [self::North, self::South], true);
+    }
+
     /** @return array{0: int, 1: int} [row change, column change] for one step forward */
     public function step(): array
     {

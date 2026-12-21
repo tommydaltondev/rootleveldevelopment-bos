@@ -75,7 +75,10 @@ const start = () => {
 };
 
 // ---- Turns ----
-const beginTurn = () => send('post', `${base.value}/turns`);
+// The teacher can keep the turn length or type a new one before each turn (Jason).
+const nextSeconds = ref(props.game.turnSeconds);
+watch(() => props.game.turnSeconds, (s) => (nextSeconds.value = s));
+const beginTurn = () => send('post', `${base.value}/turns`, { turn_seconds: nextSeconds.value });
 const endTurn = () => {
     if (confirm('End this turn now? Any command not entered becomes "Stay".')) send('post', `${base.value}/turns/end`);
 };
@@ -129,6 +132,11 @@ const eventText = (e) => ({
                         </li>
                     </ul>
                 </div>
+                <label class="flex items-center justify-between gap-2">
+                    <span>Seconds for this turn</span>
+                    <input v-model.number="nextSeconds" type="number" min="10" max="600" class="w-20 rounded px-2 py-1 text-right text-sky-950" />
+                </label>
+                <p v-if="errors.turn_seconds" class="text-xs text-rose-300">{{ errors.turn_seconds }}</p>
                 <button
                     type="button"
                     :disabled="busy || !!turn.beginProblem"
@@ -174,6 +182,13 @@ const eventText = (e) => ({
                     <li v-for="(e, i) in lastTurn.events" :key="i">{{ eventText(e) }}</li>
                 </ul>
                 <p v-else class="text-xs text-sky-400">No hits this turn.</p>
+                <template v-if="!finished">
+                    <label class="flex items-center justify-between gap-2">
+                        <span>Seconds for this turn</span>
+                        <input v-model.number="nextSeconds" type="number" min="10" max="600" class="w-20 rounded px-2 py-1 text-right text-sky-950" />
+                    </label>
+                    <p v-if="errors.turn_seconds" class="text-xs text-rose-300">{{ errors.turn_seconds }}</p>
+                </template>
                 <button
                     v-if="!finished"
                     type="button"
