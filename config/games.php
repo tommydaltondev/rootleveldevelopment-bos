@@ -12,7 +12,9 @@
 | visible: false keeps a game off the menu while it is being built. Its
 | pages still work at /{slug} for testing.
 |
-| Conventions for a new game (game-shell/scripts/new-game.ps1 sets these up):
+| A new game starts with game-shell/project-management/scripts/new-game.ps1,
+| which adds a hidden entry here and a "coming soon" page at /{slug}.
+| Conventions as the game is built:
 |   PHP code      app/Games/{Name}/            namespace App\Games\{Name}
 |   Vue pages     resources/js/Games/{Name}/Pages/   Inertia name "{Name}/Pages/..."
 |   Routes        routes/games/{slug}.php
@@ -37,6 +39,8 @@ return [
             'players' => '12 to 36 students',
             'visible' => true,
         ],
+
+        // new-game.ps1 adds new games above this line.
 
     ],
 
