@@ -4,6 +4,40 @@ This page explains how to run the classroom games, how to work with Claude on yo
 
 > **Golden rule:** never type or paste a password, a key, or anything from a `.env` file into Claude, an email, or a chat. If something asks for a password you don't recognise, stop and ask Tommy.
 
+## Quick commands
+
+Click **Copy** on a box, then paste it into PowerShell (**Ctrl+V**) and press **Enter**. Use your second terminal (PowerShell), not the Claude chat. Details are further down the page.
+
+**1. Go to the project folder** (always first):
+
+```
+cd C:\___development\github
+```
+
+**2. Save and send your changes to GitHub** (it asks you to describe the changes):
+
+```
+.\game-shell\push.ps1
+```
+
+**3. Put the website changes on the live site:**
+
+```
+ssh bos-deploy
+```
+
+**Start Claude** (in your other terminal, after step 1). This picks up your last conversation; use `claude` instead for a fresh one:
+
+```
+claude --continue
+```
+
+If step 2 says **"running scripts is disabled on this system"**, run this once, type `Y` and press **Enter** if it asks, then try step 2 again:
+
+```
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
 ## Words you'll see
 
 | Word | What it means |
