@@ -13,9 +13,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Player extends Model
 {
-    protected $fillable = ['game_id', 'civilization_id', 'token_hash', 'typed_name'];
+    protected $fillable = ['game_id', 'civilization_id', 'token_hash', 'typed_name', 'rejoin_code_hash', 'rejoin_expires_at'];
 
-    protected $hidden = ['token_hash'];
+    protected $hidden = ['token_hash', 'rejoin_code_hash'];
+
+    protected function casts(): array
+    {
+        return ['rejoin_expires_at' => 'datetime'];
+    }
 
     public function game(): BelongsTo
     {

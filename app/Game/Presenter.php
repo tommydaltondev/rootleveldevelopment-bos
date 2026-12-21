@@ -2,10 +2,13 @@
 
 namespace App\Game;
 
+use App\Enums\GameStatus;
 use App\Enums\Side;
+use App\Enums\TurnPhase;
 use App\Models\Boat;
 use App\Models\Civilization;
 use App\Models\Game;
+use App\Models\Move;
 use App\Models\Player;
 
 /**
@@ -22,6 +25,40 @@ final class Presenter
             'status' => $game->status->value,
             'turnSeconds' => $game->turn_seconds,
             'boatsPerPlayer' => $game->boats_per_player,
+            'turnNumber' => $game->turn_number,
+            'turnPhase' => $game->turn_phase?->value,
+            // Milliseconds since epoch; clients correct for clock differences with serverNow.
+            'turnEndsAt' => $game->turn_ends_at?->getTimestampMs(),
+            'serverNow' => now()->getTimestampMs(),
+            'lastTurnDeclared' => (bool) $game->last_turn_declared,
+        ];
+    }
+
+    /**
+     * Where the given boats were before the most recent resolved turn, so the
+     * board can replay the moves (Greek first on odd turns, Persian first on even).
+     *
+     * @param  list<int>  $boatIds
+     */
+    public static function lastTurn(Game $game, array $boatIds): ?array
+    {
+        if ($game->turn_phase !== TurnPhase::Review || $game->turn_number < 1) {
+            return null;
+        }
+
+        $from = Move::where('game_id', $game->id)->where('turn_number', $game->turn_number)
+            ->whereIn('boat_id', $boatIds)->where('resolved', true)->get()
+            ->mapWithKeys(fn (Move $m) => [$m->boat_id => [
+                'row' => $m->from_row,
+                'col' => $m->from_col,
+                'facing' => $m->from_facing?->value,
+                'stuckAtCommand' => $m->stuck_at_command,
+            ]]);
+
+        return [
+            'number' => $game->turn_number,
+            'firstSide' => Turns::firstSide($game->turn_number)->value,
+            'from' => (object) $from->all(),
         ];
     }
 
@@ -49,6 +86,12 @@ final class Presenter
             fn (Player $p) => $p->boats->map(fn (Boat $b) => [...$b->toBoard(), 'civilization' => $civ->name])
         ))->values();
 
+        $entering = $game->status === GameStatus::Playing && $game->turn_phase === TurnPhase::Entry;
+        $entered = $entering
+            ? Move::where('game_id', $game->id)->where('turn_number', $game->turn_number)
+                ->whereNotNull('command_1')->whereNotNull('command_2')->pluck('boat_id')->flip()
+            : collect();
+
         $civilizations = $game->civilizations->map(fn (Civilization $civ) => [
             'id' => $civ->id,
             'name' => $civ->name,
@@ -57,7 +100,11 @@ final class Presenter
                 'id' => $p->id,
                 'typedName' => $p->typed_name,
                 'boats' => $p->boats->map(fn (Boat $b) => $b->label())->all(),
+                'rejoinPending' => $p->rejoin_expires_at?->isFuture() ?? false,
             ])->all(),
+            // Counts only: the projected teacher screen never shows a student's commands.
+            'entered' => $civ->players->sum(fn (Player $p) => $p->boats->filter(fn (Boat $b) => $entered->has($b->id))->count()),
+            'movable' => $civ->players->sum(fn (Player $p) => $p->boats->where('stuck', false)->count()),
         ])->all();
 
         $studentsBySide = [];
@@ -83,6 +130,12 @@ final class Presenter
                 'placed' => $boats->filter(fn (array $b) => $b['row'] !== null && $b['facing'] !== null)->count(),
                 'total' => $boats->count(),
             ],
+            'turn' => [
+                'beginProblem' => $game->status === GameStatus::Lobby ? null : Turns::beginProblem($game),
+                'entered' => $entered->count(),
+                'movable' => $boats->where('stuck', false)->count(),
+            ],
+            'lastTurn' => self::lastTurn($game, $boats->pluck('id')->all()),
         ];
     }
 
@@ -90,16 +143,25 @@ final class Presenter
     {
         $player->load(['game', 'civilization', 'boats']);
         $civ = $player->civilization;
+        $game = $player->game;
+
+        $commands = $game->turn_phase === TurnPhase::Entry
+            ? Move::where('turn_number', $game->turn_number)->whereIn('boat_id', $player->boats->pluck('id'))->get()->keyBy('boat_id')
+            : collect();
 
         return [
-            'game' => self::game($player->game),
+            'game' => self::game($game),
             'seat' => [
                 'civilization' => $civ->name,
                 'side' => $civ->side?->value,
-                'boats' => $player->boats->map(fn (Boat $b) => $b->toBoard())->all(),
+                'boats' => $player->boats->map(fn (Boat $b) => [
+                    ...$b->toBoard(),
+                    'commands' => [$commands->get($b->id)?->command_1, $commands->get($b->id)?->command_2],
+                ])->all(),
             ],
             'board' => self::board(),
             'placeUrl' => url("/play/{$token}/boats"),
+            'lastTurn' => self::lastTurn($game, $player->boats->pluck('id')->all()),
         ];
     }
 }

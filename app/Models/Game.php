@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\GameMode;
 use App\Enums\GameStatus;
+use App\Enums\TurnPhase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
@@ -13,7 +14,10 @@ class Game extends Model
     /** Unambiguous characters for spoken/typed game codes (no 0/O, 1/I/L). */
     private const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
-    protected $fillable = ['code', 'teacher_token_hash', 'mode', 'status', 'turn_seconds', 'boats_per_player'];
+    protected $fillable = [
+        'code', 'teacher_token_hash', 'mode', 'status', 'turn_seconds', 'boats_per_player',
+        'turn_number', 'turn_phase', 'turn_ends_at', 'last_turn_declared',
+    ];
 
     protected $hidden = ['teacher_token_hash'];
 
@@ -24,6 +28,10 @@ class Game extends Model
             'status' => GameStatus::class,
             'turn_seconds' => 'integer',
             'boats_per_player' => 'integer',
+            'turn_number' => 'integer',
+            'turn_phase' => TurnPhase::class,
+            'turn_ends_at' => 'datetime',
+            'last_turn_declared' => 'boolean',
         ];
     }
 
@@ -45,6 +53,11 @@ class Game extends Model
     public function boats(): HasMany
     {
         return $this->hasMany(Boat::class);
+    }
+
+    public function moves(): HasMany
+    {
+        return $this->hasMany(Move::class);
     }
 
     public static function generateCode(): string

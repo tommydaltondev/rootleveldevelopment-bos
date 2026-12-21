@@ -18,6 +18,10 @@ Route::scopeBindings()->prefix('/games/{game}/teacher')->name('teacher.')->group
     Route::post('/civilizations/{civilization}/side', [TeacherController::class, 'assignSide'])->name('civilizations.side');
     Route::delete('/players/{player}', [TeacherController::class, 'removePlayer'])->name('players.remove');
     Route::post('/start', [TeacherController::class, 'start'])->name('start');
+    Route::post('/players/{player}/rejoin', [TeacherController::class, 'issueRejoin'])->name('players.rejoin');
+    Route::post('/turns', [TeacherController::class, 'beginTurn'])->name('turns.begin');
+    Route::post('/turns/end', [TeacherController::class, 'endTurn'])->name('turns.end');
+    Route::post('/last-turn', [TeacherController::class, 'declareLastTurn'])->name('turns.last');
 });
 
 // Students
@@ -26,9 +30,16 @@ Route::get('/join', [StudentController::class, 'showJoin'])->name('join.show');
 Route::post('/join', [StudentController::class, 'join'])
     ->middleware('throttle:200,1')
     ->name('join.store');
+// Lost page: a single-use code from the teacher. Throttled per IP to stop guessing.
+Route::post('/rejoin', [StudentController::class, 'rejoin'])
+    ->middleware('throttle:30,1')
+    ->name('rejoin');
 Route::get('/play/{token}', [StudentController::class, 'play'])
     ->where('token', '[A-Za-z0-9]{40}')
     ->name('play.show');
 Route::post('/play/{token}/boats/{boat}/place', [StudentController::class, 'placeBoat'])
     ->where(['token' => '[A-Za-z0-9]{40}', 'boat' => '[0-9]+'])
     ->name('play.boats.place');
+Route::post('/play/{token}/boats/{boat}/commands', [StudentController::class, 'enterCommands'])
+    ->where(['token' => '[A-Za-z0-9]{40}', 'boat' => '[0-9]+'])
+    ->name('play.boats.commands');

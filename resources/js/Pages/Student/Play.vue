@@ -1,23 +1,33 @@
 <script setup>
 import { Head, router, usePage, usePoll } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import Board from '../../Components/Board.vue';
+import { clock, useCountdown } from '../../Composables/useCountdown.js';
 
 const props = defineProps({
     game: { type: Object, required: true },
     seat: { type: Object, required: true },
     board: { type: Object, required: true },
     placeUrl: { type: String, required: true },
+    lastTurn: { type: Object, default: null },
 });
 
-usePoll(2000, { only: ['game', 'seat'] });
+usePoll(2000, { only: ['game', 'seat', 'lastTurn'] });
 
 const page = usePage();
-const error = computed(() => page.props.errors?.placement ?? page.props.errors?.row ?? page.props.errors?.facing ?? null);
+const error = computed(() => {
+    const e = page.props.errors ?? {};
+    return e.placement ?? e.commands ?? e.row ?? e.facing ?? null;
+});
 const sideLabel = computed(() => ({ greek: 'Greek', persian: 'Persian' })[props.seat.side] ?? null);
 const zone = computed(() => (props.seat.side ? props.board.startZones[props.seat.side] : null));
 const placing = computed(() => props.game.status === 'placement');
+const playing = computed(() => props.game.status === 'playing');
+const entering = computed(() => playing.value && props.game.turnPhase === 'entry');
+const secondsLeft = useCountdown(() => props.game);
+const timeUp = computed(() => entering.value && secondsLeft.value === 0);
 
+// ---- Placement ----
 // Laid out as a compass in a 3 x 3 grid.
 const directions = [
     { value: 'north', label: 'North', arrow: '↑', cell: 'col-start-2 row-start-1' },
@@ -49,7 +59,7 @@ const save = (boat, row, col, facing) => {
 };
 
 const pick = ({ row, col }) => {
-    if (!selected.value || saving.value) return;
+    if (!placing.value || !selected.value || saving.value) return;
     save(selected.value, row, col, selected.value.facing ?? defaultFacing.value);
 };
 
@@ -58,6 +68,35 @@ const turn = (facing) => {
     if (!b || b.row === null || saving.value) return;
     save(b, b.row, b.col, facing);
 };
+
+// ---- Turn entry ----
+const commandChoices = [
+    { value: 'f', label: 'Forward', icon: '↑' },
+    { value: 'l', label: 'Left', icon: '↺' },
+    { value: 'r', label: 'Right', icon: '↻' },
+    { value: '0', label: 'Stay', icon: '0' },
+];
+
+// Taps show at once; the 2-second refresh does not undo a choice that is still saving.
+const drafts = reactive({});
+const commandsFor = (boat) => drafts[boat.id] ?? boat.commands ?? [null, null];
+
+const choose = (boat, slot, value) => {
+    if (!entering.value || timeUp.value || boat.stuck) return;
+    const next = [...commandsFor(boat)];
+    next[slot] = next[slot] === value ? null : value; // tap again to clear
+    drafts[boat.id] = next;
+    router.post(`${props.placeUrl}/${boat.id}/commands`, { commands: next }, {
+        preserveScroll: true,
+        only: ['seat', 'game', 'errors'],
+        onFinish: () => {
+            if (JSON.stringify(drafts[boat.id]) === JSON.stringify(next)) delete drafts[boat.id];
+        },
+    });
+};
+
+const readyCount = computed(() => props.seat.boats.filter((b) => b.stuck || commandsFor(b).every((c) => c !== null)).length);
+const facingWord = { north: 'north', east: 'east', south: 'south', west: 'west' };
 </script>
 
 <template>
@@ -67,23 +106,36 @@ const turn = (facing) => {
             <header class="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-sky-900 px-5 py-4">
                 <div>
                     <h1 class="text-2xl font-bold">{{ seat.civilization }}</h1>
-                    <p :class="seat.side === 'greek' ? 'text-sky-300' : seat.side === 'persian' ? 'text-amber-300' : 'text-sky-300'">
+                    <p :class="seat.side === 'persian' ? 'text-amber-300' : 'text-sky-300'">
                         {{ sideLabel ? `${sideLabel} side` : 'Waiting for the teacher to choose your side' }}
+                        <span v-if="seat.boats.length" class="ml-2 font-mono font-semibold text-sky-50">{{ seat.boats.map((b) => b.label).join(' ') }}</span>
                     </p>
                 </div>
                 <p class="text-sm text-sky-400">Game {{ game.code }} · keep this page open</p>
             </header>
 
+            <p v-if="game.lastTurnDeclared && playing" class="rounded-xl bg-rose-700 px-5 py-3 text-center text-xl font-bold">
+                Last turn! The teacher has announced this is the final turn.
+            </p>
+
             <section v-if="game.status === 'lobby'" class="rounded-xl bg-sky-900 p-6 text-lg">
                 You're in! Wait for your teacher to start the game.
             </section>
 
-            <div v-else-if="placing" class="grid gap-4 lg:grid-cols-[1fr_18rem]">
+            <div v-else class="grid gap-4 lg:grid-cols-[1fr_20rem]">
                 <div class="aspect-square w-full rounded-xl bg-sky-900 p-2">
-                    <Board :board="board" :boats="seat.boats" :zone="zone" :selected-id="selectedId" @pick="pick" />
+                    <Board
+                        :board="board"
+                        :boats="seat.boats"
+                        :zone="placing ? zone : null"
+                        :selected-id="placing ? selectedId : null"
+                        :last-turn="lastTurn"
+                        @pick="pick"
+                    />
                 </div>
 
-                <aside class="space-y-4">
+                <!-- Placement -->
+                <aside v-if="placing" class="space-y-4">
                     <section class="rounded-xl bg-sky-900 p-4">
                         <h2 class="font-semibold">Place your boats ({{ placedCount }} / {{ seat.boats.length }})</h2>
                         <p class="mt-1 text-sm text-sky-300">
@@ -123,9 +175,63 @@ const turn = (facing) => {
                         <p v-if="selected.row === null" class="mt-2 text-sm text-sky-300">Place the boat first.</p>
                     </section>
 
-                    <p v-if="error" class="rounded-lg bg-rose-900/60 p-3 text-sm">{{ error }}</p>
+                    <p v-if="placedCount === seat.boats.length" class="rounded-xl bg-emerald-800 p-3">
+                        All your boats are placed. Wait for the teacher to begin turn 1.
+                    </p>
+                </aside>
+
+                <!-- Turns -->
+                <aside v-else-if="playing" class="space-y-4">
+                    <section class="flex items-center justify-between rounded-xl bg-sky-900 p-4">
+                        <h2 class="text-xl font-bold">Turn {{ game.turnNumber }}</h2>
+                        <p v-if="entering" class="font-mono text-4xl font-bold" :class="secondsLeft <= 10 ? 'text-rose-300' : ''">
+                            {{ clock(secondsLeft ?? 0) }}
+                        </p>
+                    </section>
+
+                    <template v-if="entering">
+                        <p class="text-sm text-sky-300">
+                            Choose two commands for each boat. They happen in order. Anything left blank becomes "Stay".
+                            <span class="font-semibold text-sky-50">{{ readyCount }} / {{ seat.boats.length }} ready</span>
+                        </p>
+                        <p v-if="timeUp" class="rounded-lg bg-rose-900/70 p-3 font-semibold">Time's up! Moving boats...</p>
+
+                        <section v-for="b in seat.boats" :key="b.id" class="rounded-xl bg-sky-900 p-3">
+                            <p class="flex items-baseline justify-between">
+                                <span class="font-mono text-xl font-bold">{{ b.label }}</span>
+                                <span class="text-sm text-sky-300">facing {{ facingWord[b.facing] }}</span>
+                            </p>
+                            <p v-if="b.stuck" class="mt-2 rounded bg-rose-900/60 p-2 text-sm">Stuck for the rest of the game.</p>
+                            <div v-else class="mt-2 space-y-2">
+                                <div v-for="slot in [0, 1]" :key="slot" class="flex items-center gap-1">
+                                    <span class="w-5 text-sm text-sky-400">{{ slot + 1 }}</span>
+                                    <button
+                                        v-for="c in commandChoices"
+                                        :key="c.value"
+                                        type="button"
+                                        :disabled="timeUp"
+                                        class="flex-1 rounded-md px-1 py-2 text-center font-semibold disabled:opacity-40"
+                                        :class="commandsFor(b)[slot] === c.value ? 'bg-yellow-400 text-sky-950' : 'bg-sky-950'"
+                                        @click="choose(b, slot, c.value)"
+                                    >
+                                        {{ c.icon }}<span class="block text-[0.65rem] leading-tight">{{ c.label }}</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </section>
+                    </template>
+
+                    <section v-else class="rounded-xl bg-sky-900 p-4">
+                        <p class="font-semibold">Turn {{ game.turnNumber }} moves are done.</p>
+                        <p class="mt-1 text-sm text-sky-300">
+                            {{ lastTurn?.firstSide === 'greek' ? 'Greek boats moved first, then Persian.' : 'Persian boats moved first, then Greek.' }}
+                            Wait for the teacher to begin the next turn.
+                        </p>
+                    </section>
                 </aside>
             </div>
+
+            <p v-if="error" class="rounded-lg bg-rose-900/60 p-3 text-sm">{{ error }}</p>
         </div>
     </main>
 </template>

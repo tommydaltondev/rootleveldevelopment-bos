@@ -1,7 +1,9 @@
 <script setup>
 import { Head, router, usePage, usePoll } from '@inertiajs/vue3';
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import Board from '../../Components/Board.vue';
+import InfoTip from '../../Components/InfoTip.vue';
+import { clock, useCountdown } from '../../Composables/useCountdown.js';
 
 const props = defineProps({
     game: { type: Object, required: true },
@@ -11,26 +13,33 @@ const props = defineProps({
     board: { type: Object, required: true },
     boats: { type: Array, required: true },
     placement: { type: Object, required: true },
+    turn: { type: Object, required: true },
+    lastTurn: { type: Object, default: null },
     joinUrl: { type: String, required: true },
     recoveryUrl: { type: String, required: true },
+    rejoin: { type: Object, default: null },
 });
 
-usePoll(2000, { only: ['game', 'civilizations', 'totals', 'problems', 'boats', 'placement'] });
+usePoll(2000, { only: ['game', 'civilizations', 'totals', 'problems', 'boats', 'placement', 'turn', 'lastTurn'] });
+
+const page = usePage();
+const errors = computed(() => page.props.errors ?? {});
+const inLobby = computed(() => props.game.status === 'lobby');
+const placing = computed(() => props.game.status === 'placement');
+const playing = computed(() => props.game.status === 'playing');
+const entering = computed(() => playing.value && props.game.turnPhase === 'entry');
+const secondsLeft = useCountdown(() => props.game);
+const base = computed(() => `/games/${props.game.code}/teacher`);
+const sides = [
+    { value: 'greek', label: 'Greek', classes: 'bg-sky-500 text-white' },
+    { value: 'persian', label: 'Persian', classes: 'bg-amber-500 text-sky-950' },
+];
 
 const unplacedByCiv = computed(() => {
     const out = {};
     for (const b of props.boats) if (b.row === null || !b.facing) (out[b.civilization] ??= []).push(b.label);
     return out;
 });
-
-const page = usePage();
-const errors = computed(() => page.props.errors ?? {});
-const inLobby = computed(() => props.game.status === 'lobby');
-const base = computed(() => `/games/${props.game.code}/teacher`);
-const sides = [
-    { value: 'greek', label: 'Greek', classes: 'bg-sky-500 text-white' },
-    { value: 'persian', label: 'Persian', classes: 'bg-amber-500 text-sky-950' },
-];
 
 // Rename drafts are local so the 2-second refresh does not overwrite typing.
 const drafts = reactive({});
@@ -47,6 +56,13 @@ const saveRename = (civ) => {
     delete drafts[civ.id];
     if (name && name.trim() && name !== civ.name) send('post', `${base.value}/civilizations/${civ.id}/name`, { name });
 };
+const mergeInto = (civ, event) => {
+    const target = props.civilizations.find((c) => String(c.id) === event.target.value);
+    event.target.value = '';
+    if (target && confirm(`Move ${civ.name}'s ${civ.students.length} student(s) into ${target.name}?`)) {
+        send('post', `${base.value}/civilizations/${civ.id}/name`, { name: target.name });
+    }
+};
 const setSide = (civ, side) => send('post', `${base.value}/civilizations/${civ.id}/side`, { side: civ.side === side ? null : side });
 const removeStudent = (civ, student) => {
     if (confirm(`Remove this ${civ.name} student from the game?`)) send('delete', `${base.value}/players/${student.id}`);
@@ -54,6 +70,18 @@ const removeStudent = (civ, student) => {
 const start = () => {
     if (confirm('Start the game? Students can no longer join or change civilizations.')) send('post', `${base.value}/start`);
 };
+
+// ---- Turns ----
+const beginTurn = () => send('post', `${base.value}/turns`);
+const endTurn = () => {
+    if (confirm('End this turn now? Any command not entered becomes "Stay".')) send('post', `${base.value}/turns/end`);
+};
+const toggleLastTurn = () => send('post', `${base.value}/last-turn`, { declared: !props.game.lastTurnDeclared });
+
+// ---- Rejoin codes ----
+const showRejoin = ref(null);
+watch(() => props.rejoin, (r) => (showRejoin.value = r), { immediate: true });
+const issueRejoin = (student) => send('post', `${base.value}/players/${student.id}/rejoin`);
 </script>
 
 <template>
@@ -63,30 +91,147 @@ const start = () => {
     <main v-if="!inLobby" class="flex h-screen gap-3 overflow-hidden bg-sky-950 p-3 text-sky-50">
         <div class="flex min-w-0 flex-1 items-center justify-center">
             <div class="aspect-square h-full max-w-full">
-                <Board :board="board" :boats="boats" />
+                <Board :board="board" :boats="boats" :last-turn="lastTurn" />
             </div>
         </div>
-        <aside class="flex w-56 shrink-0 flex-col gap-3 overflow-y-auto text-sm">
+
+        <aside class="flex w-60 shrink-0 flex-col gap-3 overflow-y-auto text-sm">
             <div class="rounded-lg bg-sky-900 p-3">
                 <p class="text-sky-300">Game</p>
                 <p class="font-mono text-2xl font-bold tracking-widest">{{ game.code }}</p>
             </div>
-            <div class="rounded-lg bg-sky-900 p-3">
-                <p class="font-semibold">Placing boats</p>
-                <p class="text-2xl font-bold">{{ placement.placed }} / {{ placement.total }}</p>
-                <p v-if="placement.placed === placement.total" class="text-emerald-300">All boats placed.</p>
-                <ul v-else class="mt-2 space-y-1 text-sky-200">
-                    <li v-for="(labels, civ) in unplacedByCiv" :key="civ">
-                        <span class="font-semibold text-sky-50">{{ civ }}:</span> {{ labels.join(' ') }}
-                    </li>
-                </ul>
+
+            <p v-if="game.lastTurnDeclared" class="rounded-lg bg-rose-700 p-2 text-center font-bold">LAST TURN</p>
+
+            <!-- Placement -->
+            <div v-if="placing" class="space-y-3 rounded-lg bg-sky-900 p-3">
+                <div>
+                    <p class="font-semibold">Placing boats</p>
+                    <p class="text-2xl font-bold">{{ placement.placed }} / {{ placement.total }}</p>
+                    <ul v-if="placement.placed < placement.total" class="mt-1 space-y-1 text-sky-200">
+                        <li v-for="(labels, civ) in unplacedByCiv" :key="civ">
+                            <span class="font-semibold text-sky-50">{{ civ }}:</span> {{ labels.join(' ') }}
+                        </li>
+                    </ul>
+                </div>
+                <button
+                    type="button"
+                    :disabled="busy || !!turn.beginProblem"
+                    class="w-full rounded-lg bg-emerald-500 px-3 py-3 text-lg font-bold text-sky-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
+                    @click="beginTurn"
+                >
+                    Begin turn 1
+                </button>
+                <p v-if="turn.beginProblem" class="text-xs text-sky-300">{{ turn.beginProblem }}</p>
             </div>
-            <p class="rounded-lg bg-sky-900 p-3 text-sky-300">Turns, the timer and scores come next.</p>
-            <details class="text-sky-400">
-                <summary class="cursor-pointer">Teacher recovery link</summary>
-                <code class="mt-1 block break-all text-xs">{{ recoveryUrl }}</code>
+
+            <!-- Turn running -->
+            <div v-else-if="entering" class="space-y-3 rounded-lg bg-sky-900 p-3">
+                <div class="flex items-baseline justify-between">
+                    <p class="text-lg font-bold">Turn {{ game.turnNumber }}</p>
+                    <p class="font-mono text-4xl font-bold" :class="secondsLeft <= 10 ? 'text-rose-300' : ''">{{ clock(secondsLeft ?? 0) }}</p>
+                </div>
+                <div>
+                    <p>Boats with both commands: <strong>{{ turn.entered }} / {{ turn.movable }}</strong></p>
+                    <ul class="mt-1 space-y-0.5 text-sky-200">
+                        <li v-for="civ in civilizations" :key="civ.id" class="flex justify-between">
+                            <span>{{ civ.name }}</span><span>{{ civ.entered }} / {{ civ.movable }}</span>
+                        </li>
+                    </ul>
+                </div>
+                <button
+                    type="button"
+                    :disabled="busy"
+                    class="w-full rounded-lg bg-amber-400 px-3 py-2 font-bold text-sky-950 hover:bg-amber-300 disabled:opacity-40"
+                    @click="endTurn"
+                >
+                    End turn now
+                </button>
+            </div>
+
+            <!-- Turn done -->
+            <div v-else-if="playing" class="space-y-3 rounded-lg bg-sky-900 p-3">
+                <p class="text-lg font-bold">Turn {{ game.turnNumber }} done</p>
+                <p class="text-sky-300">
+                    {{ lastTurn?.firstSide === 'persian' ? 'Persian moved first, then Greek.' : 'Greek moved first, then Persian.' }}
+                </p>
+                <button
+                    type="button"
+                    :disabled="busy || !!turn.beginProblem"
+                    class="w-full rounded-lg bg-emerald-500 px-3 py-3 text-lg font-bold text-sky-950 hover:bg-emerald-400 disabled:opacity-40"
+                    @click="beginTurn"
+                >
+                    Begin turn {{ game.turnNumber + 1 }}
+                </button>
+                <p class="text-xs text-sky-400">Kills and scores are not built yet (coming next).</p>
+            </div>
+
+            <p v-if="errors.turn" class="rounded-lg bg-rose-900/70 p-2">{{ errors.turn }}</p>
+
+            <button
+                v-if="playing"
+                type="button"
+                :disabled="busy"
+                class="rounded-lg border border-rose-400 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-40"
+                @click="toggleLastTurn"
+            >
+                {{ game.lastTurnDeclared ? 'Cancel last-turn announcement' : 'Declare last turn' }}
+            </button>
+
+            <details class="rounded-lg bg-sky-900 p-3">
+                <summary class="cursor-pointer font-semibold">
+                    Students
+                    <InfoTip dark label="About rejoin codes">
+                        If a student closes their game page, click <strong>Rejoin code</strong> next to their boats. They go to the
+                        join page, open "Lost your game page?", and type the game code and the rejoin code. They get the same boats
+                        back. The code works once, for 10 minutes, and their old page link stops working.
+                    </InfoTip>
+                </summary>
+                <div v-for="civ in civilizations" :key="civ.id" class="mt-2">
+                    <p class="font-semibold" :class="civ.side === 'persian' ? 'text-amber-300' : 'text-sky-300'">{{ civ.name }}</p>
+                    <ul class="space-y-1">
+                        <li v-for="student in civ.students" :key="student.id" class="flex items-center justify-between gap-2">
+                            <span class="font-mono">{{ student.boats.join(' ') }}</span>
+                            <button
+                                type="button"
+                                :disabled="busy"
+                                class="rounded bg-sky-950 px-2 py-0.5 text-xs hover:bg-sky-800"
+                                @click="issueRejoin(student)"
+                            >
+                                {{ student.rejoinPending ? 'New code' : 'Rejoin code' }}
+                            </button>
+                        </li>
+                    </ul>
+                </div>
             </details>
+
+            <div class="mt-auto text-sky-400">
+                <details>
+                    <summary class="cursor-pointer">
+                        Teacher recovery link
+                        <InfoTip dark label="About the teacher recovery link">
+                            This link reopens this teacher screen in another browser or computer, for example if this browser
+                            closes or you switch laptops. Anyone with the link controls the game, so keep it private: don't project
+                            it, and don't share it with students.
+                        </InfoTip>
+                    </summary>
+                    <code class="mt-1 block break-all text-xs">{{ recoveryUrl }}</code>
+                </details>
+            </div>
         </aside>
+
+        <!-- Rejoin code, shown big so the student can copy it from the projector -->
+        <div v-if="showRejoin" class="fixed inset-0 z-30 flex items-center justify-center bg-sky-950/80 p-6" @click.self="showRejoin = null">
+            <div class="max-w-lg space-y-4 rounded-2xl bg-white p-8 text-center text-slate-900 shadow-2xl">
+                <p class="text-lg">Rejoin code for <strong>{{ showRejoin.civilization }}</strong>, boats <strong class="font-mono">{{ showRejoin.boats }}</strong></p>
+                <p class="font-mono text-7xl font-bold tracking-widest">{{ showRejoin.code }}</p>
+                <p class="text-slate-600">
+                    On the join page, open <strong>"Lost your game page?"</strong> and enter game code
+                    <strong class="font-mono">{{ game.code }}</strong> and this code. It works once, for {{ showRejoin.minutes }} minutes.
+                </p>
+                <button type="button" class="rounded-lg bg-sky-700 px-6 py-2 font-semibold text-white" @click="showRejoin = null">Done</button>
+            </div>
+        </div>
     </main>
 
     <main v-else class="min-h-screen bg-slate-100 p-6 text-slate-900">
@@ -130,6 +275,10 @@ const start = () => {
             <p v-if="!civilizations.length" class="rounded-xl bg-white p-6 text-center text-lg text-slate-600 shadow">
                 Waiting for students to join...
             </p>
+            <p v-else-if="civilizations.length > 1" class="rounded-lg bg-sky-50 px-4 py-2 text-sm text-sky-900">
+                <strong>Two groups that are really one team?</strong> Use "Merge into…" on one of them, or rename it to match the
+                other. Capitals and extra spaces don't matter.
+            </p>
 
             <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 <article v-for="civ in civilizations" :key="civ.id" class="rounded-xl bg-white p-5 shadow">
@@ -141,7 +290,7 @@ const start = () => {
                         </form>
                         <h2 v-else class="text-xl font-bold">{{ civ.name }}</h2>
                         <button
-                            v-if="inLobby && drafts[civ.id] === undefined"
+                            v-if="drafts[civ.id] === undefined"
                             type="button"
                             class="text-sm text-sky-700 underline"
                             title="Fix a typo. Using another civilization's name merges the two."
@@ -151,13 +300,25 @@ const start = () => {
                         </button>
                     </div>
 
+                    <select
+                        v-if="civilizations.length > 1"
+                        class="mt-2 w-full rounded border border-slate-300 px-2 py-1 text-sm text-slate-600"
+                        :disabled="busy"
+                        @change="mergeInto(civ, $event)"
+                    >
+                        <option value="">Merge into…</option>
+                        <option v-for="other in civilizations.filter((c) => c.id !== civ.id)" :key="other.id" :value="other.id">
+                            {{ other.name }}
+                        </option>
+                    </select>
+
                     <div class="mt-3 flex gap-2">
                         <button
                             v-for="s in sides"
                             :key="s.value"
                             type="button"
-                            :disabled="!inLobby || busy"
-                            class="flex-1 rounded-md border px-3 py-1.5 font-semibold disabled:cursor-default"
+                            :disabled="busy"
+                            class="flex-1 rounded-md border px-3 py-1.5 font-semibold"
                             :class="civ.side === s.value ? s.classes : 'bg-white text-slate-600'"
                             @click="setSide(civ, s.value)"
                         >
@@ -171,17 +332,22 @@ const start = () => {
                             <span>
                                 Student {{ i + 1 }}
                                 <span v-if="student.typedName !== civ.name" class="text-xs text-slate-400">(typed "{{ student.typedName }}")</span>
-                                <span v-if="student.boats.length" class="ml-2 font-mono font-semibold">{{ student.boats.join(' ') }}</span>
                             </span>
-                            <button v-if="inLobby" type="button" class="text-sm text-rose-600" @click="removeStudent(civ, student)">Remove</button>
+                            <button type="button" class="text-sm text-rose-600" @click="removeStudent(civ, student)">Remove</button>
                         </li>
                     </ul>
                 </article>
             </div>
 
             <details class="text-sm text-slate-500">
-                <summary class="cursor-pointer">Teacher recovery link</summary>
-                <p class="mt-2">Opens this teacher page in another browser. Do not show it to students.</p>
+                <summary class="cursor-pointer">
+                    Teacher recovery link
+                    <InfoTip label="About the teacher recovery link">
+                        This link reopens this teacher screen in another browser or computer, for example if this browser closes
+                        or you switch laptops. Anyone with the link controls the game, so keep it private: don't project it, and
+                        don't share it with students.
+                    </InfoTip>
+                </summary>
                 <code class="mt-1 block break-all rounded bg-white p-2">{{ recoveryUrl }}</code>
             </details>
         </div>

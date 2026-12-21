@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Enums\Side;
 use App\Game\Lobby;
 use App\Game\Presenter;
+use App\Game\Rejoin;
 use App\Game\Rules;
+use App\Game\Turns;
 use App\Models\Civilization;
 use App\Models\Game;
 use App\Models\Player;
@@ -37,11 +39,15 @@ class TeacherController extends Controller
         }
 
         $token = $this->authorizeTeacher($request, $game);
+        Turns::resolveIfDue($game);
+        $game->refresh();
 
         return Inertia::render('Teacher/Game', [
             ...Presenter::teacher($game),
             'joinUrl' => route('join.show'),
             'recoveryUrl' => route('teacher.show', $game).'?key='.$token,
+            // Shown once, right after the teacher asks for it.
+            'rejoin' => $request->session()->get('rejoin'),
         ]);
     }
 
@@ -83,6 +89,46 @@ class TeacherController extends Controller
         Lobby::start($game);
 
         return redirect()->route('teacher.show', $game);
+    }
+
+    public function beginTurn(Request $request, Game $game): RedirectResponse
+    {
+        $this->authorizeTeacher($request, $game);
+        Turns::begin($game);
+
+        return redirect()->route('teacher.show', $game);
+    }
+
+    public function endTurn(Request $request, Game $game): RedirectResponse
+    {
+        $this->authorizeTeacher($request, $game);
+        Turns::endEarly($game);
+
+        return redirect()->route('teacher.show', $game);
+    }
+
+    public function declareLastTurn(Request $request, Game $game): RedirectResponse
+    {
+        $this->authorizeTeacher($request, $game);
+        $data = $request->validate(['declared' => ['required', 'boolean']]);
+        Turns::declareLastTurn($game, (bool) $data['declared']);
+
+        return redirect()->route('teacher.show', $game);
+    }
+
+    /** A short single-use code for a student who lost their page. */
+    public function issueRejoin(Request $request, Game $game, Player $player): RedirectResponse
+    {
+        $this->authorizeTeacher($request, $game);
+        $code = Rejoin::issue($player);
+
+        return redirect()->route('teacher.show', $game)->with('rejoin', [
+            'playerId' => $player->id,
+            'boats' => $player->boats->map->label()->implode(' '),
+            'civilization' => $player->civilization->name,
+            'code' => $code,
+            'minutes' => Rejoin::VALID_MINUTES,
+        ]);
     }
 
     /** @return string the teacher's raw token */

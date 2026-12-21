@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 /**
  * The 17 x 17 intersection board. Row 0 is north (Persian start side) at the
@@ -10,6 +10,8 @@ const props = defineProps({
     boats: { type: Array, default: () => [] }, // [{ id, label, side, row, col, facing }]
     zone: { type: Object, default: null }, // { firstRow, lastRow } shaded and clickable
     selectedId: { type: Number, default: null },
+    // { number, firstSide, from: { [boatId]: { row, col, facing } } } replays the last turn's moves
+    lastTurn: { type: Object, default: null },
 });
 
 const emit = defineEmits(['pick']);
@@ -28,11 +30,47 @@ const colors = {
     persian: { fill: '#fbbf24', stroke: '#78350f', text: '#451a03' },
 };
 
+// Move playback: stage 0 = where boats were, 1 = first side has moved, 2 = both sides moved.
+// Greek moves first on odd turns and Persian on even turns; this is only visual (Jason).
+const stage = ref(2);
+let timers = [];
+const replay = () => {
+    timers.forEach(clearTimeout);
+    timers = [];
+    if (!props.lastTurn) {
+        stage.value = 2;
+        return;
+    }
+    stage.value = 0;
+    timers.push(setTimeout(() => (stage.value = 1), 500));
+    timers.push(setTimeout(() => (stage.value = 2), 1900));
+};
+watch(() => props.lastTurn?.number ?? null, replay, { immediate: true });
+onBeforeUnmount(() => timers.forEach(clearTimeout));
+
+const playbackKey = computed(() => props.lastTurn?.number ?? 'live');
+
+const shown = (b) => {
+    const from = props.lastTurn?.from?.[b.id];
+    const angle = rotation[b.facing] ?? 0;
+    if (!from || from.row === null) return { row: b.row, col: b.col, angle };
+
+    const fromAngle = rotation[from.facing] ?? 0;
+    // Turn the short way round (e.g. west to north is +90, not -270).
+    const delta = ((((angle - fromAngle) % 360) + 540) % 360) - 180;
+    const needed = b.side === props.lastTurn.firstSide ? 1 : 2;
+    return stage.value >= needed
+        ? { row: b.row, col: b.col, angle: fromAngle + delta }
+        : { row: from.row, col: from.col, angle: fromAngle };
+};
+
 // Boats sharing an intersection are fanned out slightly so every ID stays readable.
 const placed = computed(() => {
     const groups = {};
-    for (const b of props.boats) {
-        if (b.row === null || b.col === null) continue;
+    for (const boat of props.boats) {
+        if (boat.row === null || boat.col === null) continue;
+        const s = shown(boat);
+        const b = { ...boat, row: s.row, col: s.col, angle: s.angle };
         (groups[`${b.row},${b.col}`] ??= []).push(b);
     }
     const out = [];
@@ -108,11 +146,16 @@ const zoneCells = computed(() => {
         </g>
 
         <!-- boats -->
-        <g v-for="b in placed" :key="b.id" :transform="`translate(${b.x} ${b.y})`" class="pointer-events-none">
+        <g
+            v-for="b in placed"
+            :key="`${b.id}-${playbackKey}`"
+            class="pointer-events-none"
+            :style="{ transform: `translate(${b.x}px, ${b.y}px)`, transition: 'transform 0.9s ease-in-out' }"
+        >
             <circle v-if="b.id === selectedId" r="4.6" fill="none" stroke="#facc15" stroke-width="0.9" />
             <path
                 d="M0,-3.6 L2.6,2.6 L0,1.4 L-2.6,2.6 Z"
-                :transform="`rotate(${rotation[b.facing] ?? 0})`"
+                :style="{ transform: `rotate(${b.angle}deg)`, transition: 'transform 0.6s ease-in-out' }"
                 :fill="colors[b.side].fill"
                 :stroke="colors[b.side].stroke"
                 stroke-width="0.5"
@@ -127,6 +170,11 @@ const zoneCells = computed(() => {
                 stroke-width="0.25"
                 paint-order="stroke"
             >{{ b.label }}</text>
+            <g v-if="b.stuck" stroke="#f43f5e" stroke-width="0.9" stroke-linecap="round">
+                <title>Stuck for the rest of the game</title>
+                <line x1="-2.4" y1="-2.4" x2="2.4" y2="2.4" />
+                <line x1="2.4" y1="-2.4" x2="-2.4" y2="2.4" />
+            </g>
         </g>
     </svg>
 </template>

@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Boat extends Model
 {
-    protected $fillable = ['game_id', 'player_id', 'side', 'number', 'row', 'col', 'facing'];
+    protected $fillable = ['game_id', 'player_id', 'side', 'number', 'row', 'col', 'facing', 'stuck'];
 
     protected function casts(): array
     {
@@ -19,6 +19,7 @@ class Boat extends Model
             'row' => 'integer',
             'col' => 'integer',
             'facing' => Facing::class,
+            'stuck' => 'boolean',
         ];
     }
 
@@ -48,6 +49,7 @@ class Boat extends Model
             'row' => $this->row,
             'col' => $this->col,
             'facing' => $this->facing?->value,
+            'stuck' => (bool) $this->stuck,
         ];
     }
 }
