@@ -114,9 +114,41 @@ Inside Claude:
 - "Open the project dashboard."
 - "Something's wrong on the teacher screen: here's what I see..." (describe it, or paste the error)
 
+## Saving changes to GitHub (commit and push)
+
+The project is two separate folders, and each one is saved to GitHub on its own:
+
+| Folder | What's in it |
+|---|---|
+| `game-shell` | Plans, game ideas, rules, the dashboard. |
+| `rootleveldevelopment-bos` | The website itself. |
+
+Saving to GitHub has two steps: **commit** (save a snapshot with a short description) and **push** (send it to GitHub). You don't need to do either by hand or switch folders. Pick one:
+
+**Easiest: ask Claude.** Say "Commit and push everything." Claude handles both folders and writes the descriptions.
+
+**Yourself:** in your **second terminal** (PowerShell), from `C:\___development\github`:
+
+```
+.\game-shell\push.ps1
+```
+
+For each folder it shows what changed, asks you to describe the changes in a few words, then commits and pushes. Press **Enter** without typing anything to skip a folder.
+
+| Type this | What it does |
+|---|---|
+| `.\game-shell\push.ps1` | Both folders. |
+| `.\game-shell\push.ps1 -Only site` | Just the website. |
+| `.\game-shell\push.ps1 -Only docs` | Just plans and docs. |
+| `.\game-shell\push.ps1 -Check` | Only shows what would be saved and pushed; changes nothing. |
+
+It stops on its own if a changed file looks like a password or key, and it warns you if the website needs rebuilding first (if it does, ask Claude to "run npm run build").
+
+**If you ever need to switch folders yourself:** `cd rootleveldevelopment-bos` goes into the website folder, `cd ..` goes back up one level, and `cd C:\___development\github` always takes you back to the start. The PowerShell line shows which folder you're in: `PS C:\___development\github\rootleveldevelopment-bos>`.
+
 ## Putting changes on the live site (deploy)
 
-Changes go to GitHub first (Claude can do that: "commit and push"). Then, in your **second terminal** (PowerShell, not the Claude chat):
+Website changes go to GitHub first (see above). Then, in your **second terminal** (PowerShell, not the Claude chat):
 
 ```
 ssh bos-deploy
