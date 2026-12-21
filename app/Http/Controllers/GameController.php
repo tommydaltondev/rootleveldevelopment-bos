@@ -16,7 +16,8 @@ class GameController extends Controller
     public function home(): Response
     {
         return Inertia::render('Home', [
-            'appName' => config('app.name'),
+            'appName' => Rules::TITLE,
+            'tagline' => Rules::TAGLINE,
             'defaults' => [
                 'mode' => GameMode::Classroom->value,
                 'turnSeconds' => Rules::DEFAULT_TURN_SECONDS,

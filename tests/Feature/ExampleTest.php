@@ -13,7 +13,8 @@ class ExampleTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Home')
-                ->where('appName', config('app.name'))
+                ->where('appName', 'The Battle of Salamis')
+                ->where('tagline', 'It is September 480 BC')
             );
     }
 }

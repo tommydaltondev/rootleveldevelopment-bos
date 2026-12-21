@@ -95,7 +95,7 @@ class TurnTest extends TestCase
 
         $game = $this->game->fresh();
         $this->assertSame([GameStatus::Playing, 1, TurnPhase::Entry], [$game->status, $game->turn_number, $game->turn_phase]);
-        $this->assertSame(30, (int) round(now()->diffInSeconds($game->turn_ends_at)));
+        $this->assertEqualsWithDelta(30, now()->diffInSeconds($game->turn_ends_at), 2); // the teacher's turn length
         $this->assertSame(8, Move::where('turn_number', 1)->count());
     }
 

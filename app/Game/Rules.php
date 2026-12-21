@@ -8,6 +8,11 @@ namespace App\Game;
  */
 final class Rules
 {
+    /** Game title (every browser tab) and tagline (home and join pages). */
+    public const TITLE = 'The Battle of Salamis';
+
+    public const TAGLINE = 'It is September 480 BC';
+
     /** 16 x 16 squares, so 17 x 17 intersections, indexed 0..16. */
     public const BOARD_INTERSECTIONS = 17;
 

@@ -30,6 +30,8 @@ class StudentController extends Controller
         return Inertia::render('Student/Join', [
             'code' => strtoupper((string) $request->query('code', '')),
             'maxNameLength' => Rules::CIVILIZATION_NAME_MAX_LENGTH,
+            'appName' => Rules::TITLE,
+            'tagline' => Rules::TAGLINE,
         ]);
     }
 

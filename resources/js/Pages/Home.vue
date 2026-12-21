@@ -3,6 +3,7 @@ import { Head, Link, useForm } from '@inertiajs/vue3';
 
 const props = defineProps({
     appName: { type: String, required: true },
+    tagline: { type: String, required: true },
     defaults: { type: Object, required: true },
     limits: { type: Object, required: true },
 });
@@ -22,7 +23,7 @@ for (let n = props.limits.minBoatsPerPlayer; n <= props.limits.maxBoatsPerPlayer
     <main class="min-h-screen bg-sky-950 px-6 py-12 text-sky-50">
         <div class="mx-auto max-w-3xl">
             <h1 class="text-center text-4xl font-bold tracking-tight sm:text-6xl">{{ appName }}</h1>
-            <p class="mt-3 text-center text-lg text-sky-200">A classroom strategy game.</p>
+            <p class="mt-3 text-center text-xl italic text-amber-200">{{ tagline }}</p>
 
             <div class="mt-10 grid gap-6 md:grid-cols-2">
                 <section class="rounded-xl bg-sky-900 p-6">
