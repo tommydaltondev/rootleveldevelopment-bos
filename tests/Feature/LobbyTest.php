@@ -203,9 +203,12 @@ class LobbyTest extends TestCase
                 ->component('Student/Play')
                 ->where('seat.civilization', 'Athens')
                 ->where('seat.side', 'greek')
-                ->where('seat.boats', ['G1', 'G2'])
+                ->where('seat.boats.0.label', 'G1')
+                ->where('seat.boats.1.label', 'G2')
+                ->has('seat.boats', 2)
                 ->missing('civilizations')
                 ->missing('totals')
+                ->missing('boats')
             );
     }
 

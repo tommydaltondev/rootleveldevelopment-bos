@@ -25,9 +25,29 @@ final class Presenter
         ];
     }
 
+    /** Board geometry and each side's start rows, for drawing the board. */
+    public static function board(): array
+    {
+        $zones = [];
+        foreach (Side::cases() as $side) {
+            [$first, $last] = StartZone::rows($side);
+            $zones[$side->value] = ['firstRow' => $first, 'lastRow' => $last];
+        }
+
+        return [
+            'size' => Rules::BOARD_INTERSECTIONS,
+            'center' => Rules::CENTER,
+            'startZones' => $zones,
+        ];
+    }
+
     public static function teacher(Game $game): array
     {
         $game->load(['civilizations.players.boats']);
+
+        $boats = $game->civilizations->flatMap(fn (Civilization $civ) => $civ->players->flatMap(
+            fn (Player $p) => $p->boats->map(fn (Boat $b) => [...$b->toBoard(), 'civilization' => $civ->name])
+        ))->values();
 
         $civilizations = $game->civilizations->map(fn (Civilization $civ) => [
             'id' => $civ->id,
@@ -57,10 +77,16 @@ final class Presenter
                 'maxStudents' => Rules::MAX_PLAYERS,
             ],
             'problems' => $game->status->value === 'lobby' ? Lobby::problems($game) : [],
+            'board' => self::board(),
+            'boats' => $boats->all(),
+            'placement' => [
+                'placed' => $boats->filter(fn (array $b) => $b['row'] !== null && $b['facing'] !== null)->count(),
+                'total' => $boats->count(),
+            ],
         ];
     }
 
-    public static function student(Player $player): array
+    public static function student(Player $player, string $token): array
     {
         $player->load(['game', 'civilization', 'boats']);
         $civ = $player->civilization;
@@ -70,8 +96,10 @@ final class Presenter
             'seat' => [
                 'civilization' => $civ->name,
                 'side' => $civ->side?->value,
-                'boats' => $player->boats->map(fn (Boat $b) => $b->label())->all(),
+                'boats' => $player->boats->map(fn (Boat $b) => $b->toBoard())->all(),
             ],
+            'board' => self::board(),
+            'placeUrl' => url("/play/{$token}/boats"),
         ];
     }
 }

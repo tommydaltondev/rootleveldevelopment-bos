@@ -29,3 +29,6 @@ Route::post('/join', [StudentController::class, 'join'])
 Route::get('/play/{token}', [StudentController::class, 'play'])
     ->where('token', '[A-Za-z0-9]{40}')
     ->name('play.show');
+Route::post('/play/{token}/boats/{boat}/place', [StudentController::class, 'placeBoat'])
+    ->where(['token' => '[A-Za-z0-9]{40}', 'boat' => '[0-9]+'])
+    ->name('play.boats.place');

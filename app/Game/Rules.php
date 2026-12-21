@@ -14,6 +14,13 @@ final class Rules
     /** The central intersection (statue and tiny island). */
     public const CENTER = 8;
 
+    /**
+     * Starting boats must be at least this many intersections from the center
+     * horizontal line. Rows run 0 (north) to 16 (south): Persian starts on the
+     * north side (rows 0-4), Greek on the low/south side (rows 12-16) (Jason).
+     */
+    public const START_MIN_DISTANCE_FROM_CENTER = 4;
+
     /** Each side's boat IDs run 1..36 (G1-G36, P1-P36). */
     public const MAX_BOATS_PER_SIDE = 36;
 

@@ -2,17 +2,24 @@
 
 namespace App\Models;
 
+use App\Enums\Facing;
 use App\Enums\Side;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Boat extends Model
 {
-    protected $fillable = ['game_id', 'player_id', 'side', 'number'];
+    protected $fillable = ['game_id', 'player_id', 'side', 'number', 'row', 'col', 'facing'];
 
     protected function casts(): array
     {
-        return ['side' => Side::class, 'number' => 'integer'];
+        return [
+            'side' => Side::class,
+            'number' => 'integer',
+            'row' => 'integer',
+            'col' => 'integer',
+            'facing' => Facing::class,
+        ];
     }
 
     public function player(): BelongsTo
@@ -24,5 +31,23 @@ class Boat extends Model
     public function label(): string
     {
         return $this->side->prefix().$this->number;
+    }
+
+    public function isPlaced(): bool
+    {
+        return $this->row !== null && $this->col !== null && $this->facing !== null;
+    }
+
+    /** Board data for this boat. */
+    public function toBoard(): array
+    {
+        return [
+            'id' => $this->id,
+            'label' => $this->label(),
+            'side' => $this->side->value,
+            'row' => $this->row,
+            'col' => $this->col,
+            'facing' => $this->facing?->value,
+        ];
     }
 }

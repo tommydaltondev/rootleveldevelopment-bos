@@ -1,17 +1,27 @@
 <script setup>
 import { Head, router, usePage, usePoll } from '@inertiajs/vue3';
 import { computed, reactive, ref } from 'vue';
+import Board from '../../Components/Board.vue';
 
 const props = defineProps({
     game: { type: Object, required: true },
     civilizations: { type: Array, required: true },
     totals: { type: Object, required: true },
     problems: { type: Array, required: true },
+    board: { type: Object, required: true },
+    boats: { type: Array, required: true },
+    placement: { type: Object, required: true },
     joinUrl: { type: String, required: true },
     recoveryUrl: { type: String, required: true },
 });
 
-usePoll(2000, { only: ['game', 'civilizations', 'totals', 'problems'] });
+usePoll(2000, { only: ['game', 'civilizations', 'totals', 'problems', 'boats', 'placement'] });
+
+const unplacedByCiv = computed(() => {
+    const out = {};
+    for (const b of props.boats) if (b.row === null || !b.facing) (out[b.civilization] ??= []).push(b.label);
+    return out;
+});
 
 const page = usePage();
 const errors = computed(() => page.props.errors ?? {});
@@ -48,7 +58,38 @@ const start = () => {
 
 <template>
     <Head :title="`Game ${game.code}`" />
-    <main class="min-h-screen bg-slate-100 p-6 text-slate-900">
+
+    <!-- After start: the board fills almost the whole screen; details stay small. -->
+    <main v-if="!inLobby" class="flex h-screen gap-3 overflow-hidden bg-sky-950 p-3 text-sky-50">
+        <div class="flex min-w-0 flex-1 items-center justify-center">
+            <div class="aspect-square h-full max-w-full">
+                <Board :board="board" :boats="boats" />
+            </div>
+        </div>
+        <aside class="flex w-56 shrink-0 flex-col gap-3 overflow-y-auto text-sm">
+            <div class="rounded-lg bg-sky-900 p-3">
+                <p class="text-sky-300">Game</p>
+                <p class="font-mono text-2xl font-bold tracking-widest">{{ game.code }}</p>
+            </div>
+            <div class="rounded-lg bg-sky-900 p-3">
+                <p class="font-semibold">Placing boats</p>
+                <p class="text-2xl font-bold">{{ placement.placed }} / {{ placement.total }}</p>
+                <p v-if="placement.placed === placement.total" class="text-emerald-300">All boats placed.</p>
+                <ul v-else class="mt-2 space-y-1 text-sky-200">
+                    <li v-for="(labels, civ) in unplacedByCiv" :key="civ">
+                        <span class="font-semibold text-sky-50">{{ civ }}:</span> {{ labels.join(' ') }}
+                    </li>
+                </ul>
+            </div>
+            <p class="rounded-lg bg-sky-900 p-3 text-sky-300">Turns, the timer and scores come next.</p>
+            <details class="text-sky-400">
+                <summary class="cursor-pointer">Teacher recovery link</summary>
+                <code class="mt-1 block break-all text-xs">{{ recoveryUrl }}</code>
+            </details>
+        </aside>
+    </main>
+
+    <main v-else class="min-h-screen bg-slate-100 p-6 text-slate-900">
         <div class="mx-auto max-w-6xl space-y-6">
             <header class="flex flex-wrap items-end justify-between gap-4 rounded-xl bg-sky-950 p-6 text-sky-50">
                 <div>
@@ -63,7 +104,7 @@ const start = () => {
                 </dl>
             </header>
 
-            <section v-if="inLobby" class="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white p-6 shadow">
+            <section class="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white p-6 shadow">
                 <div class="space-y-1">
                     <p>
                         Greek boats: <strong>{{ totals.boats.greek }} / {{ totals.maxBoatsPerSide }}</strong>
@@ -84,11 +125,6 @@ const start = () => {
                 >
                     Start game
                 </button>
-            </section>
-
-            <section v-else class="rounded-xl bg-white p-6 shadow">
-                <p class="text-lg font-semibold">The game has started. Boat IDs are assigned below.</p>
-                <p class="text-slate-600">Placing boats on the board comes next.</p>
             </section>
 
             <p v-if="!civilizations.length" class="rounded-xl bg-white p-6 text-center text-lg text-slate-600 shadow">

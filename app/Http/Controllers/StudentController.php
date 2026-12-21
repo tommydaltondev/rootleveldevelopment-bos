@@ -2,13 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Facing;
 use App\Game\Lobby;
+use App\Game\Placement;
 use App\Game\Presenter;
 use App\Game\Rules;
 use App\Models\Game;
 use App\Models\Player;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -43,6 +46,26 @@ class StudentController extends Controller
         return redirect()->route('play.show', $token);
     }
 
+    public function placeBoat(Request $request, string $token, int $boat): RedirectResponse
+    {
+        $player = Player::findByToken($token) ?? abort(404);
+        $data = $request->validate([
+            'row' => ['required', 'integer', 'min:0', 'max:'.(Rules::BOARD_INTERSECTIONS - 1)],
+            'col' => ['required', 'integer', 'min:0', 'max:'.(Rules::BOARD_INTERSECTIONS - 1)],
+            'facing' => ['required', Rule::enum(Facing::class)],
+        ]);
+
+        Placement::place(
+            $player,
+            $player->boats()->whereKey($boat)->firstOrFail(),
+            (int) $data['row'],
+            (int) $data['col'],
+            Facing::from($data['facing']),
+        );
+
+        return redirect()->route('play.show', $token);
+    }
+
     public function play(string $token): Response
     {
         $player = Player::findByToken($token);
@@ -51,6 +74,6 @@ class StudentController extends Controller
             return Inertia::render('Student/SeatMissing');
         }
 
-        return Inertia::render('Student/Play', Presenter::student($player));
+        return Inertia::render('Student/Play', Presenter::student($player, $token));
     }
 }
