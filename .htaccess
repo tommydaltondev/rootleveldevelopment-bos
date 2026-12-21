@@ -1,0 +1,30 @@
+# Root .htaccess for bos.rootleveldevelopment.com
+# The domain's document root is the Laravel project folder, so this file
+# silently serves everything from public/ and keeps the rest of the project
+# (app/, storage/, vendor/, .env, composer.json, ...) unreachable from the web.
+# Requests whose URL starts with /public/ are handled by public/.htaccess.
+
+Options -Indexes
+
+# Deny dotfiles (.env, .git, .htaccess, ...) as a second line of defence.
+<Files .*>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+    </IfModule>
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+</Files>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Force HTTPS.
+    RewriteCond %{HTTPS} !=on
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+    # Internally serve every request from public/ (the URL keeps no /public).
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
