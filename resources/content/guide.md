@@ -1,6 +1,6 @@
 # Getting started (for Jason)
 
-This page explains how to run the classroom games, how to work with Claude on the laptop, and what to do when something goes wrong. You don't need to know any programming. If something here doesn't match what you see, tell Tommy so this page can be fixed.
+This page explains how to run the classroom games, how to work with Claude on your home computer, and what to do when something goes wrong. You don't need to know any programming. If something here doesn't match what you see, tell Tommy so this page can be fixed.
 
 > **Golden rule:** never type or paste a password, a key, or anything from a `.env` file into Claude, an email, or a chat. If something asks for a password you don't recognise, stop and ask Tommy.
 
@@ -11,13 +11,13 @@ This page explains how to run the classroom games, how to work with Claude on th
 | **The site** | https://bos.rootleveldevelopment.com: the games menu, The Battle of Salamis, and this guide. |
 | **PowerShell** | A window where you type commands instead of clicking. Claude runs inside it. |
 | **Claude** | The AI assistant that builds and changes the games. You talk to it in plain English. |
-| **Folder** | Everything lives in `C:\___development\github` on the laptop. |
+| **Folder** | Everything lives in `C:\___development\github` on your home computer. |
 | **GitHub** | The online copy of the code. Changes go there first, then onto the site. |
 | **Deploy** | Copying the latest version from GitHub onto the live site. |
 
 ## Running a class game
 
-1. On the teacher laptop, open https://bos.rootleveldevelopment.com and sign in (username `jason` and the password Tommy gave you).
+1. On the teacher computer (the one on the projector), open https://bos.rootleveldevelopment.com and sign in (username `jason` and the password Tommy gave you).
 2. Click **The Battle of Salamis**, choose the settings, then click **Create a game**.
 3. Put the teacher screen on the projector. It shows a game code.
 4. Students open **bos.rootleveldevelopment.com/salamis/join** on their Chromebooks and type the code and their civilization name. Students do **not** need the menu password.
@@ -47,9 +47,9 @@ Tips:
 
 ## Your own Claude account (one-time setup)
 
-Claude on this laptop was signed in to Tommy's account. To use your own:
+Claude on your home computer was signed in to Tommy's account, so we'll need to set one up for you:
 
-1. Go to https://claude.ai and create an account. Claude Code (the version on this laptop) needs a paid plan: **Pro** is the place to start.
+1. Go to https://claude.ai and create an account. Claude Code (the version on your home computer) needs a paid plan: **Pro** is the place to start.
 2. In PowerShell, in the project folder, start Claude:
 
 ```
@@ -140,4 +140,4 @@ C:\___development\github\game-shell\project-management\dashboard.html
 
 ---
 
-*For Tommy: this page is `rootleveldevelopment-bos/resources/content/guide.md`. Edit it, commit, push, then deploy (`ssh` in and run `bash ~/public_html/rootleveldevelopment-bos/scripts/deploy.sh`, or `ssh bos-deploy` from the laptop).*
+*For Tommy: this page is `rootleveldevelopment-bos/resources/content/guide.md`. Edit it, commit, push, then deploy (`ssh` in and run `bash ~/public_html/rootleveldevelopment-bos/scripts/deploy.sh`, or `ssh bos-deploy` from Jason's home computer).*
