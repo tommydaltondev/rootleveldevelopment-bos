@@ -45,6 +45,23 @@ Tips:
 - **Copy** text out of it by selecting it with the mouse, then **Ctrl+C**.
 - Use **PowerShell**, not "Git Bash". Some commands below only work in PowerShell.
 
+## Keep two terminals open: one for Claude, one for commands
+
+Once you start Claude in a terminal, that terminal **becomes the chat with Claude**. Anything you type there goes to Claude, not to PowerShell. So when this guide says "run this in PowerShell" (like `ssh bos-deploy`), do it in a **second** terminal.
+
+**In VS Code:** in the terminal panel at the bottom, click the **+** button (top right of the panel) to open another terminal. The list on the right side of the panel shows both. Click one to switch to it.
+
+**Without VS Code:** open PowerShell a second time from the Windows key, and `cd C:\___development\github` in it too.
+
+**How to tell them apart:**
+
+| You see | You're in |
+|---|---|
+| A line starting with `PS C:\___development\github>` | **PowerShell**: type commands here, like `ssh bos-deploy` or `claude`. |
+| Claude's box with a `>` where you type, and Claude's replies above it | **Claude**: type in plain English here. |
+
+A good habit: terminal 1 is always Claude, terminal 2 is always PowerShell. To get back to PowerShell from Claude, type `/exit`.
+
 ## Your own Claude account (one-time setup)
 
 Claude on your home computer was signed in to Tommy's account, so we'll need to set one up for you:
@@ -99,7 +116,7 @@ Inside Claude:
 
 ## Putting changes on the live site (deploy)
 
-Changes go to GitHub first (Claude can do that: "commit and push"). Then, in **PowerShell**:
+Changes go to GitHub first (Claude can do that: "commit and push"). Then, in your **second terminal** (PowerShell, not the Claude chat):
 
 ```
 ssh bos-deploy
